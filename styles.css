@@ -152,18 +152,30 @@ body {
   color: var(--bg);
 }
 
+.ripple-btn,
 .studio-btn {
   border: 1px solid var(--border);
   background: var(--surface);
-  color: var(--text);
+  color: var(--muted);
   font-size: 0.82rem;
   font-weight: 600;
   padding: 0.45rem 0.9rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
+.studio-btn {
+  color: var(--text);
+}
+
+.ripple-btn.active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.ripple-btn:hover,
 .studio-btn:hover {
   border-color: var(--accent);
   color: var(--accent);
@@ -255,6 +267,19 @@ body {
   text-shadow: var(--art-glow);
   user-select: all;
   margin: 0;
+}
+
+.ascii-canvas {
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+.lightbox-art.ascii-canvas,
+.studio-preview.ascii-canvas {
+  cursor: crosshair;
+  touch-action: none;
 }
 
 .plate-art {
@@ -443,6 +468,17 @@ body {
   font-size: clamp(5.2px, 1.05vw, 11.5px);
 }
 
+.lightbox-hint {
+  border-top: 1px solid var(--border);
+  padding: 0.55rem 1.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  text-align: center;
+  background: var(--surface);
+}
+
 /* Studio Modal */
 .studio-body {
   display: grid;
@@ -512,6 +548,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.studio-empty {
+  font-family: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-align: center;
 }
 
 .studio-preview {

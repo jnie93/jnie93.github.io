@@ -25,6 +25,7 @@
           <button class="mode-btn" type="button" data-mode-btn="amber">Amber</button>
           <button class="mode-btn" type="button" data-mode-btn="paper">Paper</button>
         </div>
+        <button id="toggle-ripples" class="ripple-btn active" type="button" aria-pressed="true" title="Toggle water ripple waves">≈ Ripples</button>
         <button id="open-studio" class="studio-btn" type="button">+ Studio</button>
       </div>
     </div>
@@ -35,7 +36,7 @@
       <p class="eyebrow">Exhibition No. 01 · Portraits in Monospace</p>
       <h1>Studies of a Muse</h1>
       <p class="lead">
-        Four moments translated into pure text—light, shadow, and color distilled into monospace characters. Click any plate to inspect full-size, copy the raw ASCII, or switch rendering palettes.
+        Four moments translated into pure text—light, shadow, and color distilled into monospace characters. Glide your cursor across any plate to send water-like ripples through the portrait, or click to inspect full-size.
       </p>
     </section>
 
@@ -70,8 +71,9 @@
         </div>
       </div>
       <div class="lightbox-stage">
-        <pre id="lightbox-art" class="ascii-art lightbox-art"></pre>
+        <canvas id="lightbox-art" class="ascii-art ascii-canvas lightbox-art" role="img" aria-label="Full-size ASCII artwork"></canvas>
       </div>
+      <div class="lightbox-hint" aria-hidden="true">Move cursor to ripple · Click anywhere on the artwork to drop a wave</div>
     </div>
   </div>
 
@@ -108,7 +110,8 @@
           </div>
         </div>
         <div class="studio-preview-wrap">
-          <pre id="studio-preview" class="ascii-art studio-preview">Choose a photo to preview its ASCII portrait here.</pre>
+          <p id="studio-empty" class="studio-empty">Choose a photo to preview its ASCII portrait here.</p>
+          <canvas id="studio-preview" class="ascii-art ascii-canvas studio-preview" hidden role="img" aria-label="Studio ASCII preview"></canvas>
         </div>
       </div>
     </div>

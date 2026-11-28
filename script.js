@@ -1,9 +1,16 @@
 (() => {
   const RAMP = " .,:;-~=+*oO#%@";
+  const RAMP_MAX = RAMP.length - 1;
+  const RAMP_LOOKUP = Object.create(null);
+  for (let i = 0; i < RAMP.length; i++) {
+    RAMP_LOOKUP[RAMP[i]] = i;
+  }
+
   const pieces = Array.isArray(window.MUSE_GALLERY) ? [...window.MUSE_GALLERY] : [];
 
   const galleryGrid = document.getElementById("gallery-grid");
   const modeButtons = document.querySelectorAll("[data-mode-btn]");
+  const rippleToggleBtn = document.getElementById("toggle-ripples");
   const yearEl = document.getElementById("year");
 
   // Lightbox elements
@@ -25,58 +32,583 @@
   const studioWidthVal = document.getElementById("studio-width-val");
   const studioContrast = document.getElementById("studio-contrast");
   const studioContrastVal = document.getElementById("studio-contrast-val");
+  const studioEmpty = document.getElementById("studio-empty");
   const studioPreview = document.getElementById("studio-preview");
   const studioAddBtn = document.getElementById("studio-add");
   const studioCopyBtn = document.getElementById("studio-copy");
 
+  const prefersReducedMotion =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const savedRipples = localStorage.getItem("muse-ripples");
+
   let currentMode = localStorage.getItem("muse-mode") || "color";
+  let ripplesEnabled = savedRipples !== null ? savedRipples === "true" : !prefersReducedMotion;
   let activeIndex = -1;
   let studioImage = null;
   let studioResult = null;
+
+  const gallerySurfaces = [];
+  let lightboxSurface = null;
+  let studioSurface = null;
 
   if (yearEl) {
     yearEl.textContent = new Date().getFullYear();
   }
 
-  function escapeHtml(ch) {
-    if (ch === "&") return "&amp;";
-    if (ch === "<") return "&lt;";
-    if (ch === ">") return "&gt;";
-    return ch;
+  function clamp(val, min, max) {
+    return val < min ? min : val > max ? max : val;
   }
 
-  function renderPieceContent(el, piece, mode) {
-    if (mode === "color" && piece.colors) {
-      const htmlRows = [];
-      for (let r = 0; r < piece.dark.length; r++) {
-        const line = piece.dark[r];
-        const crow = piece.colors[r];
-        let rowHtml = "";
-        let runColor = "";
-        let runText = "";
+  function preparePieceCache(piece) {
+    if (piece._cache) return piece._cache;
+    const rows = piece.rows || piece.dark.length;
+    const cols = piece.cols || (piece.dark[0] ? piece.dark[0].length : 0);
+    const total = rows * cols;
+    const darkIdx = new Uint8Array(total);
+    const lightIdx = new Uint8Array(total);
+    const rgb = piece.colors ? new Uint8Array(total * 3) : null;
 
-        for (let c = 0; c < line.length; c++) {
-          const ch = line[c];
-          const hex = crow.slice(c * 3, c * 3 + 3);
-          if (hex === runColor) {
-            runText += escapeHtml(ch);
-          } else {
-            if (runText) {
-              rowHtml += `<span style="color:#${runColor}">${runText}</span>`;
-            }
-            runColor = hex;
-            runText = escapeHtml(ch);
+    for (let r = 0; r < rows; r++) {
+      const dLine = piece.dark[r] || "";
+      const lLine = (piece.light && piece.light[r]) || "";
+      const cLine = piece.colors ? piece.colors[r] || "" : "";
+      const rowOffset = r * cols;
+
+      for (let c = 0; c < cols; c++) {
+        const idx = rowOffset + c;
+        const dc = dLine[c] || " ";
+        const lc = lLine[c] || " ";
+        darkIdx[idx] = RAMP_LOOKUP[dc] !== undefined ? RAMP_LOOKUP[dc] : 0;
+        lightIdx[idx] = RAMP_LOOKUP[lc] !== undefined ? RAMP_LOOKUP[lc] : 0;
+
+        if (rgb) {
+          const ci = c * 3;
+          const rHex = parseInt(cLine[ci] || "0", 16);
+          const gHex = parseInt(cLine[ci + 1] || "0", 16);
+          const bHex = parseInt(cLine[ci + 2] || "0", 16);
+          const o = idx * 3;
+          rgb[o] = (isNaN(rHex) ? 0 : rHex) * 17;
+          rgb[o + 1] = (isNaN(gHex) ? 0 : gHex) * 17;
+          rgb[o + 2] = (isNaN(bHex) ? 0 : bHex) * 17;
+        }
+      }
+    }
+
+    piece._cache = { rows, cols, total, darkIdx, lightIdx, rgb };
+    return piece._cache;
+  }
+
+  function getModeColors(mode) {
+    const styles = getComputedStyle(document.body);
+    const frameBg = styles.getPropertyValue("--frame-bg").trim() || "#070709";
+
+    if (mode === "amber") {
+      return {
+        frameBg,
+        baseRgb: [255, 179, 71],
+        crestRgb: [255, 244, 206],
+        troughScale: 0.58,
+        glow: "rgba(255, 179, 71, 0.35)",
+        isPaper: false,
+      };
+    }
+    if (mode === "paper") {
+      return {
+        frameBg,
+        baseRgb: [24, 23, 21],
+        crestRgb: [148, 138, 124],
+        troughScale: 0.4,
+        glow: null,
+        isPaper: true,
+      };
+    }
+    return {
+      frameBg,
+      baseRgb: [240, 238, 232],
+      crestRgb: [255, 253, 248],
+      troughScale: 0.62,
+      glow: null,
+      isPaper: false,
+    };
+  }
+
+  class AsciiRippleSurface {
+    constructor(canvas, piece, mode) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d", { alpha: false });
+      this.baseCanvas = document.createElement("canvas");
+      this.baseCtx = this.baseCanvas.getContext("2d", { alpha: false });
+
+      this.piece = null;
+      this.cache = null;
+      this.mode = mode;
+
+      this.cols = 0;
+      this.rows = 0;
+      this.total = 0;
+      this.prev = null;
+      this.curr = null;
+      this.next = null;
+      this.activeCells = null;
+
+      this.fontSize = 7;
+      this.fontFamily = "monospace";
+      this.fontStr = "7px monospace";
+      this.cellW = 4.2;
+      this.cellH = 7;
+      this.aspect = 1.67;
+      this.cssW = 0;
+      this.cssH = 0;
+      this.dpr = 1;
+      this.palette = getModeColors(mode);
+
+      this.rafId = null;
+      this.lastPointer = null;
+      this.destroyed = false;
+
+      this._onPointerEnter = this._handlePointerEnter.bind(this);
+      this._onPointerMove = this._handlePointerMove.bind(this);
+      this._onPointerDown = this._handlePointerDown.bind(this);
+      this._onPointerLeave = this._handlePointerLeave.bind(this);
+      this._tick = this._tick.bind(this);
+
+      this.canvas.addEventListener("pointerenter", this._onPointerEnter);
+      this.canvas.addEventListener("pointermove", this._onPointerMove);
+      this.canvas.addEventListener("pointerdown", this._onPointerDown);
+      this.canvas.addEventListener("pointerleave", this._onPointerLeave);
+
+      if (piece) {
+        this.setPiece(piece, mode);
+      }
+    }
+
+    setPiece(piece, mode = this.mode) {
+      this.stopLoop();
+      this.piece = piece;
+      this.mode = mode;
+      this.cache = preparePieceCache(piece);
+      this.cols = this.cache.cols;
+      this.rows = this.cache.rows;
+      this.total = this.cache.total;
+
+      this.prev = new Float32Array(this.total);
+      this.curr = new Float32Array(this.total);
+      this.next = new Float32Array(this.total);
+      this.activeCells = new Int32Array(this.total);
+      this.lastPointer = null;
+
+      this.resize();
+    }
+
+    setMode(mode) {
+      this.mode = mode;
+      if (!this.piece) return;
+      this.palette = getModeColors(mode);
+      this.renderBaseCanvas();
+      if (!this.rafId) {
+        this.blitBase();
+      }
+    }
+
+    resize() {
+      if (!this.piece || this.destroyed) return;
+      const computed = getComputedStyle(this.canvas);
+      const fontSize = parseFloat(computed.fontSize);
+      if (!fontSize || fontSize <= 0) return;
+
+      this.fontSize = fontSize;
+      this.fontFamily =
+        computed.fontFamily ||
+        '"SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+      this.fontStr = `${this.fontSize}px ${this.fontFamily}`;
+
+      this.baseCtx.font = this.fontStr;
+      const measuredW = this.baseCtx.measureText("M").width || this.fontSize * 0.6;
+      this.cellW = measuredW + this.fontSize * 0.02;
+      this.cellH = this.fontSize * 1.0;
+      this.aspect = this.cellH / this.cellW;
+
+      this.cssW = Math.ceil(this.cols * this.cellW);
+      this.cssH = Math.ceil(this.rows * this.cellH);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const pixelW = Math.max(1, Math.round(this.cssW * this.dpr));
+      const pixelH = Math.max(1, Math.round(this.cssH * this.dpr));
+
+      this.canvas.width = pixelW;
+      this.canvas.height = pixelH;
+      this.canvas.style.width = `${this.cssW}px`;
+      this.canvas.style.height = `${this.cssH}px`;
+
+      this.baseCanvas.width = pixelW;
+      this.baseCanvas.height = pixelH;
+
+      this.palette = getModeColors(this.mode);
+      this.renderBaseCanvas();
+      this.blitBase();
+    }
+
+    renderBaseCanvas() {
+      if (!this.piece || !this.cssW || !this.cssH) return;
+      const ctx = this.baseCtx;
+      const { cols, rows, darkIdx, lightIdx, rgb } = this.cache;
+      const { frameBg, baseRgb, glow, isPaper } = this.palette;
+      const useColor = this.mode === "color" && rgb !== null;
+      const charIdxArr = isPaper ? lightIdx : darkIdx;
+
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.fillStyle = frameBg;
+      ctx.fillRect(0, 0, this.cssW, this.cssH);
+
+      ctx.font = this.fontStr;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+
+      if (glow) {
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 6;
+      } else {
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+      }
+
+      if (!useColor) {
+        ctx.fillStyle = `rgb(${baseRgb[0]},${baseRgb[1]},${baseRgb[2]})`;
+      }
+
+      for (let r = 0; r < rows; r++) {
+        const y = r * this.cellH;
+        const rowOffset = r * cols;
+
+        for (let c = 0; c < cols; c++) {
+          const idx = rowOffset + c;
+          const ci = charIdxArr[idx];
+          if (ci === 0) continue;
+
+          if (useColor) {
+            const o = idx * 3;
+            ctx.fillStyle = `rgb(${rgb[o]},${rgb[o + 1]},${rgb[o + 2]})`;
+          }
+          ctx.fillText(RAMP[ci], c * this.cellW, y);
+        }
+      }
+
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+    }
+
+    blitBase() {
+      if (!this.cssW || !this.cssH) return;
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.ctx.drawImage(this.baseCanvas, 0, 0, this.cssW, this.cssH);
+    }
+
+    clearWaves() {
+      this.stopLoop();
+      if (this.prev && this.curr && this.next) {
+        this.prev.fill(0);
+        this.curr.fill(0);
+        this.next.fill(0);
+      }
+      this.lastPointer = null;
+      this.blitBase();
+    }
+
+    drop(col, row, strength = 1.2, radius = 2.2) {
+      if (!ripplesEnabled || !this.piece || !this.curr) return;
+      const { cols, rows, aspect } = this;
+      const radCols = Math.ceil(radius * 2.2);
+      const radRows = Math.ceil((radius * 2.2) / aspect);
+      const minC = Math.max(1, Math.floor(col - radCols));
+      const maxC = Math.min(cols - 2, Math.ceil(col + radCols));
+      const minR = Math.max(1, Math.floor(row - radRows));
+      const maxR = Math.min(rows - 2, Math.ceil(row + radRows));
+      const invTwoSigma2 = 1 / (2 * radius * radius);
+
+      for (let r = minR; r <= maxR; r++) {
+        const dy = (r - row) * aspect;
+        const dy2 = dy * dy;
+        const rowOffset = r * cols;
+        for (let c = minC; c <= maxC; c++) {
+          const dx = c - col;
+          const dist2 = dx * dx + dy2;
+          const falloff = Math.exp(-dist2 * invTwoSigma2);
+          if (falloff > 0.02) {
+            const i = rowOffset + c;
+            this.curr[i] = clamp(this.curr[i] + strength * falloff, -3.0, 3.0);
           }
         }
-        if (runText) {
-          rowHtml += `<span style="color:#${runColor}">${runText}</span>`;
-        }
-        htmlRows.push(rowHtml);
       }
-      el.innerHTML = htmlRows.join("\n");
-    } else {
-      const lines = mode === "paper" ? piece.light : piece.dark;
-      el.textContent = lines.join("\n");
+
+      this.startLoop();
+    }
+
+    _eventToGrid(e) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const nx = (e.clientX - rect.left) / rect.width;
+      const ny = (e.clientY - rect.top) / rect.height;
+      return {
+        col: clamp(nx * this.cols, 1, this.cols - 2),
+        row: clamp(ny * this.rows, 1, this.rows - 2),
+      };
+    }
+
+    _handlePointerEnter(e) {
+      if (!ripplesEnabled) return;
+      const pt = this._eventToGrid(e);
+      if (!pt) return;
+      this.lastPointer = pt;
+      this.drop(pt.col, pt.row, 0.72, 2.3);
+    }
+
+    _handlePointerMove(e) {
+      if (!ripplesEnabled) return;
+      const pt = this._eventToGrid(e);
+      if (!pt) return;
+
+      if (!this.lastPointer) {
+        this.lastPointer = pt;
+        this.drop(pt.col, pt.row, 0.55, 2.0);
+        return;
+      }
+
+      const dx = pt.col - this.lastPointer.col;
+      const dy = (pt.row - this.lastPointer.row) * this.aspect;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < 0.45) return;
+
+      const steps = Math.min(8, Math.max(1, Math.ceil(dist / 1.6)));
+      const strength = clamp(0.32 + dist * 0.065, 0.36, 0.85);
+
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const c = this.lastPointer.col + (pt.col - this.lastPointer.col) * t;
+        const r = this.lastPointer.row + (pt.row - this.lastPointer.row) * t;
+        this.drop(c, r, strength / Math.sqrt(steps), 2.0);
+      }
+
+      this.lastPointer = pt;
+    }
+
+    _handlePointerDown(e) {
+      if (!ripplesEnabled) return;
+      const pt = this._eventToGrid(e);
+      if (!pt) return;
+      this.lastPointer = pt;
+      this.drop(pt.col, pt.row, 1.9, 2.7);
+    }
+
+    _handlePointerLeave() {
+      this.lastPointer = null;
+    }
+
+    startLoop() {
+      if (this.rafId !== null || this.destroyed) return;
+      this.rafId = requestAnimationFrame(this._tick);
+    }
+
+    stopLoop() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    }
+
+    _stepWave() {
+      const { cols, rows, prev, curr, next, aspect } = this;
+      const invX2 = 1.0;
+      const invY2 = 1.0 / (aspect * aspect);
+      // CFL-safe wave speed squared for circular propagation in pixel space
+      const c2 = 0.34 / (invX2 + invY2);
+      const innerDamping = 0.968;
+      const edgeDamping = 0.85;
+
+      let maxEnergy = 0;
+
+      for (let r = 1; r < rows - 1; r++) {
+        const rowOffset = r * cols;
+        const isEdgeRow = r <= 2 || r >= rows - 3;
+
+        for (let c = 1; c < cols - 1; c++) {
+          const i = rowOffset + c;
+          const center = curr[i];
+          const lap =
+            (curr[i - 1] + curr[i + 1] - 2 * center) * invX2 +
+            (curr[i - cols] + curr[i + cols] - 2 * center) * invY2;
+
+          const damp = isEdgeRow || c <= 2 || c >= cols - 3 ? edgeDamping : innerDamping;
+          const val = clamp((2 * center - prev[i] + c2 * lap) * damp, -3.0, 3.0);
+          next[i] = val;
+
+          const absVal = val < 0 ? -val : val;
+          if (absVal > maxEnergy) maxEnergy = absVal;
+        }
+      }
+
+      // Rotate buffers without allocating
+      this.prev = curr;
+      this.curr = next;
+      this.next = prev;
+
+      return maxEnergy;
+    }
+
+    _renderWaveFrame() {
+      const ctx = this.ctx;
+      const { cols, rows, darkIdx, lightIdx, rgb } = this.cache;
+      const { curr, cellW, cellH, aspect, activeCells } = this;
+      const { frameBg, baseRgb, crestRgb, troughScale, glow, isPaper } = this.palette;
+      const useColor = this.mode === "color" && rgb !== null;
+      const charIdxArr = isPaper ? lightIdx : darkIdx;
+
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.drawImage(this.baseCanvas, 0, 0, this.cssW, this.cssH);
+
+      // Pass 1: find active wave cells and clear their base glyphs cleanly
+      let activeCount = 0;
+      ctx.fillStyle = frameBg;
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+
+      for (let r = 1; r < rows - 1; r++) {
+        const rowOffset = r * cols;
+        const y = r * cellH;
+        for (let c = 1; c < cols - 1; c++) {
+          const i = rowOffset + c;
+          const h = curr[i];
+          const gx = (curr[i + 1] - curr[i - 1]) * 0.5;
+          const gy = (curr[i + cols] - curr[i - cols]) * 0.5;
+
+          if (
+            (h > 0.015 || h < -0.015) ||
+            (gx > 0.015 || gx < -0.015) ||
+            (gy > 0.015 || gy < -0.015)
+          ) {
+            activeCells[activeCount++] = i;
+            ctx.fillRect(c * cellW - 0.5, y - 0.5, cellW + 1, cellH + 1);
+          }
+        }
+      }
+
+      if (activeCount === 0) return;
+
+      // Pass 2: draw refracted, specular-shimmered, subtly displaced glyphs
+      ctx.font = this.fontStr;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      if (glow) {
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 4;
+      }
+
+      const refractX = 3.4;
+      const refractY = 3.4 / aspect;
+
+      for (let k = 0; k < activeCount; k++) {
+        const i = activeCells[k];
+        const r = (i / cols) | 0;
+        const c = i - r * cols;
+
+        const h = curr[i];
+        const gx = (curr[i + 1] - curr[i - 1]) * 0.5;
+        const gy = (curr[i + cols] - curr[i - cols]) * 0.5;
+
+        // Water surface refraction: sample neighbor character along surface normal
+        const srcC = clamp(Math.round(c + gx * refractX), 0, cols - 1);
+        const srcR = clamp(Math.round(r + gy * refractY), 0, rows - 1);
+        const srcIdx = srcR * cols + srcC;
+
+        // Directional water crest lighting
+        const light = -gx * 0.78 - gy * 0.78 + h * 0.58;
+        const baseCharIdx = charIdxArr[srcIdx];
+        const rampShift = isPaper ? Math.round(-light * 3.1) : Math.round(light * 3.1);
+        let charIdx = clamp(baseCharIdx + rampShift, 0, RAMP_MAX);
+
+        // Allow subtle shimmer dots on calm dark/empty regions when a bright crest passes
+        if (baseCharIdx === 0 && light < 0.22) {
+          charIdx = 0;
+        }
+        if (charIdx === 0) continue;
+
+        let cr, cg, cb;
+        if (useColor) {
+          const o = srcIdx * 3;
+          cr = rgb[o];
+          cg = rgb[o + 1];
+          cb = rgb[o + 2];
+          if (light > 0) {
+            const spec = clamp(light * 0.45, 0, 0.72);
+            cr = Math.round(cr + (255 - cr) * spec);
+            cg = Math.round(cg + (252 - cg) * spec);
+            cb = Math.round(cb + (245 - cb) * spec);
+          } else {
+            const shade = clamp(1 + light * 0.35, 0.55, 1);
+            cr = Math.round(cr * shade);
+            cg = Math.round(cg * shade);
+            cb = Math.round(cb * shade);
+          }
+        } else if (isPaper) {
+          if (light > 0) {
+            const lift = clamp(light * 0.55, 0, 0.75);
+            cr = Math.round(baseRgb[0] + (crestRgb[0] - baseRgb[0]) * lift);
+            cg = Math.round(baseRgb[1] + (crestRgb[1] - baseRgb[1]) * lift);
+            cb = Math.round(baseRgb[2] + (crestRgb[2] - baseRgb[2]) * lift);
+          } else {
+            const deepen = clamp(1 + light * 0.45, troughScale, 1);
+            cr = Math.round(baseRgb[0] * deepen);
+            cg = Math.round(baseRgb[1] * deepen);
+            cb = Math.round(baseRgb[2] * deepen);
+          }
+        } else {
+          if (light > 0) {
+            const spec = clamp(light * 0.55, 0, 0.85);
+            cr = Math.round(baseRgb[0] + (crestRgb[0] - baseRgb[0]) * spec);
+            cg = Math.round(baseRgb[1] + (crestRgb[1] - baseRgb[1]) * spec);
+            cb = Math.round(baseRgb[2] + (crestRgb[2] - baseRgb[2]) * spec);
+          } else {
+            const shade = clamp(1 + light * 0.4, troughScale, 1);
+            cr = Math.round(baseRgb[0] * shade);
+            cg = Math.round(baseRgb[1] * shade);
+            cb = Math.round(baseRgb[2] * shade);
+          }
+        }
+
+        ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+        const drawX = c * cellW + gx * cellW * 0.42;
+        const drawY = r * cellH + gy * cellH * 0.32;
+        ctx.fillText(RAMP[charIdx], drawX, drawY);
+      }
+
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+    }
+
+    _tick() {
+      this.rafId = null;
+      if (this.destroyed || !ripplesEnabled) return;
+
+      const energy = this._stepWave();
+      if (energy < 0.008) {
+        this.prev.fill(0);
+        this.curr.fill(0);
+        this.next.fill(0);
+        this.blitBase();
+        return;
+      }
+
+      this._renderWaveFrame();
+      this.rafId = requestAnimationFrame(this._tick);
+    }
+
+    destroy() {
+      this.destroyed = true;
+      this.stopLoop();
+      this.canvas.removeEventListener("pointerenter", this._onPointerEnter);
+      this.canvas.removeEventListener("pointermove", this._onPointerMove);
+      this.canvas.removeEventListener("pointerdown", this._onPointerDown);
+      this.canvas.removeEventListener("pointerleave", this._onPointerLeave);
     }
   }
 
@@ -84,8 +616,16 @@
     return (mode === "paper" ? piece.light : piece.dark).join("\n");
   }
 
+  function destroyGallerySurfaces() {
+    while (gallerySurfaces.length > 0) {
+      gallerySurfaces.pop().destroy();
+    }
+  }
+
   function renderGallery() {
+    destroyGallerySurfaces();
     galleryGrid.innerHTML = "";
+
     pieces.forEach((piece, index) => {
       const article = document.createElement("article");
       article.className = `plate ${piece.orientation || "portrait"}`;
@@ -96,10 +636,11 @@
       const frame = document.createElement("div");
       frame.className = "plate-frame";
 
-      const pre = document.createElement("pre");
-      pre.className = "ascii-art plate-art";
-      renderPieceContent(pre, piece, currentMode);
-      frame.appendChild(pre);
+      const canvas = document.createElement("canvas");
+      canvas.className = "ascii-art ascii-canvas plate-art";
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", `${piece.title} ASCII artwork`);
+      frame.appendChild(canvas);
 
       const caption = document.createElement("div");
       caption.className = "plate-caption";
@@ -125,7 +666,32 @@
       });
 
       galleryGrid.appendChild(article);
+      gallerySurfaces.push(new AsciiRippleSurface(canvas, piece, currentMode));
     });
+  }
+
+  function updateRippleToggleUI() {
+    if (!rippleToggleBtn) return;
+    rippleToggleBtn.classList.toggle("active", ripplesEnabled);
+    rippleToggleBtn.setAttribute("aria-pressed", String(ripplesEnabled));
+  }
+
+  function setRipplesEnabled(enabled) {
+    ripplesEnabled = enabled;
+    localStorage.setItem("muse-ripples", String(enabled));
+    updateRippleToggleUI();
+
+    if (!enabled) {
+      gallerySurfaces.forEach((s) => s.clearWaves());
+      if (lightboxSurface) lightboxSurface.clearWaves();
+      if (studioSurface) studioSurface.clearWaves();
+    } else if (lightboxSurface && !lightbox.hidden) {
+      lightboxSurface.drop(lightboxSurface.cols * 0.5, lightboxSurface.rows * 0.5, 1.35, 2.8);
+    }
+  }
+
+  if (rippleToggleBtn) {
+    rippleToggleBtn.addEventListener("click", () => setRipplesEnabled(!ripplesEnabled));
   }
 
   function setMode(mode) {
@@ -135,17 +701,34 @@
     modeButtons.forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.modeBtn === mode);
     });
-    renderGallery();
-    if (activeIndex >= 0 && !lightbox.hidden) {
-      renderPieceContent(lightboxArt, pieces[activeIndex], currentMode);
+
+    if (gallerySurfaces.length === 0) {
+      renderGallery();
+    } else {
+      gallerySurfaces.forEach((s) => s.setMode(currentMode));
     }
-    if (studioResult && !studioModal.hidden) {
-      renderPieceContent(studioPreview, studioResult, currentMode);
+
+    if (activeIndex >= 0 && !lightbox.hidden && lightboxSurface) {
+      lightboxSurface.setMode(currentMode);
+    }
+    if (studioResult && !studioModal.hidden && studioSurface) {
+      studioSurface.setMode(currentMode);
     }
   }
 
   modeButtons.forEach((btn) => {
     btn.addEventListener("click", () => setMode(btn.dataset.modeBtn));
+  });
+
+  // Responsive canvas crispness on window resize
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      gallerySurfaces.forEach((s) => s.resize());
+      if (lightboxSurface && !lightbox.hidden) lightboxSurface.resize();
+      if (studioSurface && !studioModal.hidden && studioResult) studioSurface.resize();
+    }, 100);
   });
 
   // Lightbox
@@ -155,14 +738,28 @@
     lightboxMeta.textContent = `PLATE ${piece.numeral} · ${piece.cols}×${piece.rows} CHARS`;
     lightboxTitle.textContent = piece.title;
     lightboxSubtitle.textContent = piece.subtitle;
-    renderPieceContent(lightboxArt, piece, currentMode);
+    lightboxArt.setAttribute("aria-label", `${piece.title} full-size ASCII artwork`);
+
     lightbox.hidden = false;
     document.body.style.overflow = "hidden";
+
+    if (!lightboxSurface) {
+      lightboxSurface = new AsciiRippleSurface(lightboxArt, piece, currentMode);
+    } else {
+      lightboxSurface.setPiece(piece, currentMode);
+    }
+
+    if (ripplesEnabled) {
+      lightboxSurface.drop(piece.cols * 0.5, piece.rows * 0.5, 1.35, 2.8);
+    }
   }
 
   function closeLightbox() {
     lightbox.hidden = true;
     document.body.style.overflow = "";
+    if (lightboxSurface) {
+      lightboxSurface.clearWaves();
+    }
   }
 
   document.querySelectorAll("[data-close-modal]").forEach((el) => {
@@ -212,11 +809,17 @@
   function openStudio() {
     studioModal.hidden = false;
     document.body.style.overflow = "hidden";
+    if (studioResult && studioSurface) {
+      studioSurface.resize();
+    }
   }
 
   function closeStudio() {
     studioModal.hidden = true;
     document.body.style.overflow = "";
+    if (studioSurface) {
+      studioSurface.clearWaves();
+    }
   }
 
   openStudioBtn.addEventListener("click", openStudio);
@@ -293,7 +896,16 @@
     const cols = Number(studioWidth.value);
     const contrast = Number(studioContrast.value);
     studioResult = convertImageElement(studioImage, cols, contrast);
-    renderPieceContent(studioPreview, studioResult, currentMode);
+
+    if (studioEmpty) studioEmpty.hidden = true;
+    studioPreview.hidden = false;
+
+    if (!studioSurface) {
+      studioSurface = new AsciiRippleSurface(studioPreview, studioResult, currentMode);
+    } else {
+      studioSurface.setPiece(studioResult, currentMode);
+    }
+
     studioAddBtn.disabled = false;
     studioCopyBtn.disabled = false;
   }
@@ -341,5 +953,6 @@
   });
 
   // Initial render
+  updateRippleToggleUI();
   setMode(currentMode);
 })();
