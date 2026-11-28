@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Personal website and portfolio of James Nie." />
+  <title>James Nie</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#" class="logo">James Nie</a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#about">About</a>
+        <a href="#projects">Projects</a>
+        <a href="#contact">Contact</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
+          <span class="theme-icon" aria-hidden="true">◐</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero container">
+      <p class="eyebrow">Hello, I'm</p>
+      <h1>James Nie</h1>
+      <p class="lead">
+        Welcome to my corner of the web. This is my starter GitHub Pages site—a place to share projects, notes, and experiments.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#projects">View Projects</a>
+        <a class="btn btn-secondary" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">GitHub Profile</a>
+      </div>
+    </section>
+
+    <section id="about" class="section container">
+      <h2>About</h2>
+      <div class="card">
+        <p>
+          Edit <code>index.html</code> to introduce yourself, highlight your background, and share what you're currently working on or learning.
+        </p>
+      </div>
+    </section>
+
+    <section id="projects" class="section container">
+      <h2>Projects</h2>
+      <div class="grid">
+        <article class="card project-card">
+          <h3>Project One</h3>
+          <p>A brief description of what this project does, the problem it solves, and the tools used to build it.</p>
+          <div class="tags">
+            <span>HTML</span>
+            <span>CSS</span>
+            <span>JavaScript</span>
+          </div>
+          <a class="card-link" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
+        </article>
+
+        <article class="card project-card">
+          <h3>Project Two</h3>
+          <p>Highlight another repository, experiment, or tool you've built. Replace this card with your own work anytime.</p>
+          <div class="tags">
+            <span>Python</span>
+            <span>CLI</span>
+          </div>
+          <a class="card-link" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
+        </article>
+
+        <article class="card project-card">
+          <h3>Project Three</h3>
+          <p>Add links to live demos, write-ups, or open-source contributions you want visitors to check out.</p>
+          <div class="tags">
+            <span>Open Source</span>
+            <span>Web</span>
+          </div>
+          <a class="card-link" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
+        </article>
+      </div>
+    </section>
+
+    <section id="contact" class="section container">
+      <h2>Contact</h2>
+      <div class="card contact-card">
+        <p>Want to connect or collaborate? Reach out on GitHub or add your preferred contact links here.</p>
+        <div class="contact-links">
+          <a class="btn btn-secondary" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">github.com/jnie93</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>© <span id="year"></span> James Nie · Built with GitHub Pages</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
