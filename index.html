@@ -3,100 +3,118 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Personal website and portfolio of James Nie." />
-  <title>James Nie</title>
+  <meta name="description" content="A curated ASCII art portrait gallery." />
+  <title>MUSE — ASCII Art Gallery</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-mode="color">
   <header class="site-header">
     <div class="container header-inner">
-      <a href="#" class="logo">James Nie</a>
-      <nav class="nav" aria-label="Primary">
-        <a href="#about">About</a>
-        <a href="#projects">Projects</a>
-        <a href="#contact">Contact</a>
-        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
-          <span class="theme-icon" aria-hidden="true">◐</span>
-        </button>
-      </nav>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">░▒▓</span>
+        <div class="brand-text">
+          <a href="#" class="brand-title">MUSE</a>
+          <span class="brand-sub">ASCII Exhibition</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="mode-group" role="group" aria-label="Rendering style">
+          <button class="mode-btn active" type="button" data-mode-btn="color">Color</button>
+          <button class="mode-btn" type="button" data-mode-btn="noir">Noir</button>
+          <button class="mode-btn" type="button" data-mode-btn="amber">Amber</button>
+          <button class="mode-btn" type="button" data-mode-btn="paper">Paper</button>
+        </div>
+        <button id="open-studio" class="studio-btn" type="button">+ Studio</button>
+      </div>
     </div>
   </header>
 
   <main>
-    <section class="hero container">
-      <p class="eyebrow">Hello, I'm</p>
-      <h1>James Nie</h1>
+    <section class="intro container">
+      <p class="eyebrow">Exhibition No. 01 · Portraits in Monospace</p>
+      <h1>Studies of a Muse</h1>
       <p class="lead">
-        Welcome to my corner of the web. This is my starter GitHub Pages site—a place to share projects, notes, and experiments.
+        Four moments translated into pure text—light, shadow, and color distilled into monospace characters. Click any plate to inspect full-size, copy the raw ASCII, or switch rendering palettes.
       </p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href="#projects">View Projects</a>
-        <a class="btn btn-secondary" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">GitHub Profile</a>
-      </div>
     </section>
 
-    <section id="about" class="section container">
-      <h2>About</h2>
-      <div class="card">
-        <p>
-          Edit <code>index.html</code> to introduce yourself, highlight your background, and share what you're currently working on or learning.
-        </p>
-      </div>
-    </section>
-
-    <section id="projects" class="section container">
-      <h2>Projects</h2>
-      <div class="grid">
-        <article class="card project-card">
-          <h3>Project One</h3>
-          <p>A brief description of what this project does, the problem it solves, and the tools used to build it.</p>
-          <div class="tags">
-            <span>HTML</span>
-            <span>CSS</span>
-            <span>JavaScript</span>
-          </div>
-          <a class="card-link" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
-        </article>
-
-        <article class="card project-card">
-          <h3>Project Two</h3>
-          <p>Highlight another repository, experiment, or tool you've built. Replace this card with your own work anytime.</p>
-          <div class="tags">
-            <span>Python</span>
-            <span>CLI</span>
-          </div>
-          <a class="card-link" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
-        </article>
-
-        <article class="card project-card">
-          <h3>Project Three</h3>
-          <p>Add links to live demos, write-ups, or open-source contributions you want visitors to check out.</p>
-          <div class="tags">
-            <span>Open Source</span>
-            <span>Web</span>
-          </div>
-          <a class="card-link" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
-        </article>
-      </div>
-    </section>
-
-    <section id="contact" class="section container">
-      <h2>Contact</h2>
-      <div class="card contact-card">
-        <p>Want to connect or collaborate? Reach out on GitHub or add your preferred contact links here.</p>
-        <div class="contact-links">
-          <a class="btn btn-secondary" href="https://github.com/jnie93" target="_blank" rel="noopener noreferrer">github.com/jnie93</a>
-        </div>
-      </div>
+    <section class="gallery-section container" aria-label="ASCII Art Gallery">
+      <div id="gallery-grid" class="gallery-grid"></div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <div class="container">
-      <p>© <span id="year"></span> James Nie · Built with GitHub Pages</p>
+    <div class="container footer-inner">
+      <p>© <span id="year"></span> James Nie · Curated in Monospace</p>
+      <a href="https://github.com/jnie93/jnie93.github.io" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
     </div>
   </footer>
 
+  <!-- Full-screen Lightbox Modal -->
+  <div id="lightbox" class="modal" hidden aria-modal="true" role="dialog" aria-labelledby="lightbox-title">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-dialog lightbox-dialog">
+      <div class="modal-header">
+        <div>
+          <span id="lightbox-meta" class="plate-numeral"></span>
+          <h2 id="lightbox-title"></h2>
+          <p id="lightbox-subtitle" class="plate-subtitle"></p>
+        </div>
+        <div class="lightbox-actions">
+          <button id="lightbox-prev" class="icon-btn" type="button" title="Previous (←)" aria-label="Previous piece">←</button>
+          <button id="lightbox-next" class="icon-btn" type="button" title="Next (→)" aria-label="Next piece">→</button>
+          <button id="copy-ascii" class="action-btn" type="button">Copy ASCII</button>
+          <button id="download-ascii" class="action-btn" type="button">Download .txt</button>
+          <button class="icon-btn" type="button" data-close-modal title="Close (Esc)" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <pre id="lightbox-art" class="ascii-art lightbox-art"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local Photo-to-ASCII Studio Modal -->
+  <div id="studio-modal" class="modal" hidden aria-modal="true" role="dialog" aria-labelledby="studio-title">
+    <div class="modal-backdrop" data-close-studio></div>
+    <div class="modal-dialog studio-dialog">
+      <div class="modal-header">
+        <div>
+          <span class="plate-numeral">LOCAL STUDIO</span>
+          <h2 id="studio-title">Convert a New Photo</h2>
+          <p class="plate-subtitle">Runs 100% locally in your browser—nothing is uploaded.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-studio title="Close (Esc)" aria-label="Close">✕</button>
+      </div>
+
+      <div class="studio-body">
+        <div class="studio-controls">
+          <label class="file-drop" for="studio-file">
+            <input id="studio-file" type="file" accept="image/*" />
+            <span>Drop or choose a photo</span>
+          </label>
+          <label class="slider-label">
+            <span>Width: <strong id="studio-width-val">92</strong> cols</span>
+            <input id="studio-width" type="range" min="48" max="130" value="92" />
+          </label>
+          <label class="slider-label">
+            <span>Contrast: <strong id="studio-contrast-val">1.2</strong></span>
+            <input id="studio-contrast" type="range" min="0.8" max="1.8" step="0.05" value="1.2" />
+          </label>
+          <div class="studio-buttons">
+            <button id="studio-add" class="action-btn primary" type="button" disabled>Add to Gallery (Preview)</button>
+            <button id="studio-copy" class="action-btn" type="button" disabled>Copy ASCII</button>
+          </div>
+        </div>
+        <div class="studio-preview-wrap">
+          <pre id="studio-preview" class="ascii-art studio-preview">Choose a photo to preview its ASCII portrait here.</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="art-data.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

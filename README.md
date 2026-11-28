@@ -1,26 +1,18 @@
-# jnie93.github.io
+# jnie93.github.io — MUSE ASCII Art Gallery
 
-Personal starter website hosted with GitHub Pages at https://jnie93.github.io.
+A curated ASCII art portrait gallery hosted on GitHub Pages at https://jnie93.github.io/.
+
+## Features
+
+- **Four rendering modes:** Color ASCII, Noir (Monochrome), Phosphor Amber, and Archival Paper
+- **Full-screen Lightbox:** Click any plate to inspect full-size, navigate with `←` / `→`, copy raw ASCII, or download as `.txt`
+- **Local Studio:** Click **+ Studio** to convert additional photos into ASCII art 100% locally in your browser (nothing is uploaded)
+- **Privacy-friendly:** Only generated ASCII text and color maps are stored in `art-data.js`; no raw photos are committed to the repository
 
 ## Local Preview
-
-Run a simple local server from this directory:
 
 ```bash
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000 in your browser.
-
-## Updating the Site
-
-1. Edit `index.html`, `styles.css`, or `script.js`.
-2. Commit and push to `main`:
-
-```bash
-git add .
-git commit -m "Update site"
-git push
-```
-
-GitHub Pages will automatically rebuild and publish changes within a minute or two.
+Then open http://localhost:8000.
