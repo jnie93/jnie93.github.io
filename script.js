@@ -178,14 +178,16 @@
     _triggerVoice(freq, { startTime, duration, gain, saturation, lightness, pan, isDrop }) {
       const ctx = this.ctx;
       const t0 = startTime;
-      // Scale phoneme timing proportionally to syllable duration: /w/ -> /ɜː/ -> /r/ -> /m/
-      const tW = t0 + duration * 0.16;
-      const tEr = t0 + duration * 0.44;
-      const tR = t0 + duration * 0.62;
-      const tM = t0 + duration * 0.72;
+      // Phoneme timing for "wor-my" (/w/ -> /ɜː/ -> /r/ -> /m/ -> /i/)
+      const tW = t0 + duration * 0.13;
+      const tEr = t0 + duration * 0.36;
+      const tR = t0 + duration * 0.49;
+      const tM = t0 + duration * 0.58;
+      const tMRel = t0 + duration * 0.66;
+      const tEe = t0 + duration * 0.72;
       const tEnd = t0 + duration;
 
-      // Glottal pulse source (sawtooth + gentle sub-triangle) with natural singing vibrato
+      // Glottal pulse source (sawtooth) with natural singing vibrato
       const osc = ctx.createOscillator();
       osc.type = "sawtooth";
       const startPitch = isDrop ? freq * 0.94 : freq * 0.97;
@@ -200,14 +202,14 @@
       vibrato.connect(vibGain);
       vibGain.connect(osc.frequency);
 
-      // Glottal spectral tilt so the vocal tone is warm rather than buzzy
+      // Glottal spectral tilt: high enough to let /i/ ("ee") F2/F3 shine clearly
       const tilt = ctx.createBiquadFilter();
       tilt.type = "lowpass";
-      tilt.frequency.setValueAtTime(2400 + saturation * 1300 + lightness * 600, t0);
+      tilt.frequency.setValueAtTime(3400 + saturation * 1200 + lightness * 600, t0);
       tilt.Q.value = 0.7;
       osc.connect(tilt);
 
-      // Three parallel vocal-tract formant filters shaping "w — er — r — m"
+      // Three parallel vocal-tract formant filters shaping "w — er — r — m — ee"
       const f1 = ctx.createBiquadFilter();
       const f2 = ctx.createBiquadFilter();
       const f3 = ctx.createBiquadFilter();
@@ -215,26 +217,32 @@
       f2.type = "bandpass";
       f3.type = "bandpass";
       f1.Q.value = 5.2;
-      f2.Q.value = 7.2;
+      f2.Q.value = 7.4;
       f3.Q.value = 9.0;
 
-      // F1: /w/ 280 Hz -> /ɜː/ 495 Hz -> /r/ 455 Hz -> /m/ 260 Hz (bilabial nasal murmur)
+      // F1: /w/ 280 -> /ɜː/ 495 -> /r/ 455 -> /m/ 260 -> /i/ 290 Hz
       f1.frequency.setValueAtTime(280, t0);
       f1.frequency.linearRampToValueAtTime(495, tW);
       f1.frequency.linearRampToValueAtTime(455, tR);
       f1.frequency.linearRampToValueAtTime(260, tM);
+      f1.frequency.setValueAtTime(260, tMRel);
+      f1.frequency.linearRampToValueAtTime(290, tEe);
 
-      // F2: /w/ 610 Hz -> /ɜː/ 1350 Hz -> /r/ 1220 Hz -> /m/ 900 Hz
+      // F2: /w/ 610 -> /ɜː/ 1350 -> /r/ 1220 -> /m/ 900 -> /i/ 2280 Hz (bright "ee")
       f2.frequency.setValueAtTime(610, t0);
       f2.frequency.linearRampToValueAtTime(1350, tW);
       f2.frequency.linearRampToValueAtTime(1220, tR);
       f2.frequency.linearRampToValueAtTime(900, tM);
+      f2.frequency.setValueAtTime(900, tMRel);
+      f2.frequency.linearRampToValueAtTime(2280, tEe);
 
-      // F3: /w/ 2250 Hz -> /ɜː/ 1700 Hz -> /r/ 1540 Hz (distinctive rhotic dip!) -> /m/ 2150 Hz
+      // F3: /w/ 2250 -> /ɜː/ 1700 -> /r/ 1540 (rhotic dip) -> /m/ 2150 -> /i/ 2950 Hz
       f3.frequency.setValueAtTime(2250, t0);
       f3.frequency.linearRampToValueAtTime(1700, tW);
       f3.frequency.linearRampToValueAtTime(1540, tR);
       f3.frequency.linearRampToValueAtTime(2150, tM);
+      f3.frequency.setValueAtTime(2150, tMRel);
+      f3.frequency.linearRampToValueAtTime(2950, tEe);
 
       const g1 = ctx.createGain();
       const g2 = ctx.createGain();
@@ -244,25 +252,33 @@
       g1.gain.setValueAtTime(1.15, t0);
       g1.gain.setValueAtTime(1.05, tR);
       g1.gain.linearRampToValueAtTime(0.95, tM);
+      g1.gain.setValueAtTime(0.95, tMRel);
+      g1.gain.linearRampToValueAtTime(1.05, tEe);
 
       g2.gain.setValueAtTime(0.42 * bright, t0);
       g2.gain.linearRampToValueAtTime(0.88 * bright, tW);
       g2.gain.setValueAtTime(0.82 * bright, tR);
-      // Lip closure for /m/ dampens upper formants sharply
-      g2.gain.linearRampToValueAtTime(0.14, tM);
+      // Lip closure for /m/ dampens upper formants, then opens brightly into /i/
+      g2.gain.linearRampToValueAtTime(0.12, tM);
+      g2.gain.setValueAtTime(0.12, tMRel);
+      g2.gain.linearRampToValueAtTime(0.95 * bright, tEe);
 
       g3.gain.setValueAtTime(0.22 * bright, t0);
       g3.gain.linearRampToValueAtTime(0.56 * bright, tW);
       g3.gain.linearRampToValueAtTime(0.62 * bright, tR);
-      g3.gain.linearRampToValueAtTime(0.06, tM);
+      g3.gain.linearRampToValueAtTime(0.05, tM);
+      g3.gain.setValueAtTime(0.05, tMRel);
+      g3.gain.linearRampToValueAtTime(0.55 * bright, tEe);
 
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.0001, t0);
       env.gain.linearRampToValueAtTime(gain * 0.72, t0 + 0.025);
       env.gain.linearRampToValueAtTime(gain * 1.05, tW);
       env.gain.linearRampToValueAtTime(gain * 0.9, tR);
-      // Distinct dip into warm humming /m/ tail
-      env.gain.linearRampToValueAtTime(gain * 0.45, tM);
+      // Brief bilabial dip for /m/, then bloom into sung "-y" (/i/) tail
+      env.gain.linearRampToValueAtTime(gain * 0.4, tM);
+      env.gain.setValueAtTime(gain * 0.4, tMRel);
+      env.gain.linearRampToValueAtTime(gain * 0.88, tEe);
       env.gain.exponentialRampToValueAtTime(0.0001, tEnd);
 
       tilt.connect(f1);
@@ -301,7 +317,7 @@
       const nowMs = performance.now();
 
       if (!isDrop) {
-        const minGap = index === this.lastScaleIndex ? 300 : 155;
+        const minGap = index === this.lastScaleIndex ? 340 : 180;
         if (nowMs - this.lastNoteTime < minGap) return;
       }
 
@@ -313,10 +329,10 @@
       const baseGain = clamp(0.18 + velocity * 0.16, 0.16, 0.36);
 
       if (isDrop) {
-        // Choral "worm" chord bloom on click/tap
+        // Choral "wormy" chord bloom on click/tap
         this._triggerVoice(rootFreq, {
           startTime: now,
-          duration: 0.72,
+          duration: 0.84,
           gain: baseGain * 1.1,
           saturation: s,
           lightness: l,
@@ -327,8 +343,8 @@
         const harmIdx = Math.min(this.scaleMidi.length - 1, index + 2);
         if (harmIdx !== index) {
           this._triggerVoice(this._midiToFreq(this.scaleMidi[harmIdx]), {
-            startTime: now + 0.045,
-            duration: 0.68,
+            startTime: now + 0.05,
+            duration: 0.8,
             gain: baseGain * 0.72,
             saturation: s,
             lightness: l,
@@ -340,8 +356,8 @@
         const upperIdx = Math.min(this.scaleMidi.length - 1, index + 4);
         if (upperIdx !== harmIdx) {
           this._triggerVoice(this._midiToFreq(this.scaleMidi[upperIdx]), {
-            startTime: now + 0.09,
-            duration: 0.64,
+            startTime: now + 0.1,
+            duration: 0.76,
             gain: baseGain * 0.52,
             saturation: s,
             lightness: Math.min(1, l + 0.15),
@@ -352,7 +368,7 @@
       } else {
         this._triggerVoice(rootFreq, {
           startTime: now,
-          duration: 0.46 + l * 0.12,
+          duration: 0.56 + l * 0.12,
           gain: baseGain,
           saturation: s,
           lightness: l,
