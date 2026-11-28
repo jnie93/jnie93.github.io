@@ -11,6 +11,7 @@
   const galleryGrid = document.getElementById("gallery-grid");
   const modeButtons = document.querySelectorAll("[data-mode-btn]");
   const rippleToggleBtn = document.getElementById("toggle-ripples");
+  const soundToggleBtn = document.getElementById("toggle-sound");
   const yearEl = document.getElementById("year");
 
   // Lightbox elements
@@ -40,9 +41,11 @@
   const prefersReducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const savedRipples = localStorage.getItem("muse-ripples");
+  const savedSound = localStorage.getItem("muse-sound");
 
   let currentMode = localStorage.getItem("muse-mode") || "color";
   let ripplesEnabled = savedRipples !== null ? savedRipples === "true" : !prefersReducedMotion;
+  let soundEnabled = savedSound !== null ? savedSound === "true" : true;
   let activeIndex = -1;
   let studioImage = null;
   let studioResult = null;
@@ -58,6 +61,251 @@
   function clamp(val, min, max) {
     return val < min ? min : val > max ? max : val;
   }
+
+  function rgbToHsl(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const l = (max + min) * 0.5;
+
+    if (max === min) {
+      return { h: 0, s: 0, l };
+    }
+
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h;
+    if (max === rn) {
+      h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    } else if (max === gn) {
+      h = (bn - rn) / d + 2;
+    } else {
+      h = (rn - gn) / d + 4;
+    }
+    return { h: h * 60, s, l };
+  }
+
+  // Melodic water-drop synthesizer: maps hovered pixel color (HSL) to a D-major pentatonic scale
+  class ColorRippleSynth {
+    constructor() {
+      // D major pentatonic across 3 octaves (D3 -> B5): always consonant & liquid
+      this.scaleMidi = [50, 52, 54, 57, 59, 62, 64, 66, 69, 71, 74, 76, 78, 81, 83];
+      this.ctx = null;
+      this.master = null;
+      this.dryBus = null;
+      this.wetBus = null;
+      this.lastNoteTime = 0;
+      this.lastScaleIndex = -1;
+    }
+
+    _ensureContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return false;
+      if (!this.ctx) {
+        this.ctx = new AudioCtx();
+        const compressor = this.ctx.createDynamicsCompressor();
+        compressor.threshold.value = -16;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 4;
+        compressor.attack.value = 0.006;
+        compressor.release.value = 0.2;
+
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.42;
+
+        this.dryBus = this.ctx.createGain();
+        this.dryBus.gain.value = 0.78;
+
+        this.wetBus = this.ctx.createGain();
+        this.wetBus.gain.value = 0.36;
+
+        const reverb = this.ctx.createConvolver();
+        reverb.buffer = this._createReverbImpulse(1.55, 2.8);
+
+        this.dryBus.connect(compressor);
+        this.wetBus.connect(reverb);
+        reverb.connect(compressor);
+        compressor.connect(this.master);
+        this.master.connect(this.ctx.destination);
+      }
+
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx.state === "running";
+    }
+
+    unlock() {
+      if (!soundEnabled) return;
+      this._ensureContext();
+    }
+
+    _createReverbImpulse(duration, decay) {
+      const rate = this.ctx.sampleRate;
+      const length = Math.floor(rate * duration);
+      const impulse = this.ctx.createBuffer(2, length, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        let lp = 0;
+        for (let i = 0; i < length; i++) {
+          const env = Math.pow(1 - i / length, decay);
+          const white = Math.random() * 2 - 1;
+          // Gentle one-pole lowpass so the reverb tail feels warm and aquatic
+          lp = lp * 0.65 + white * 0.35;
+          data[i] = lp * env;
+        }
+      }
+      return impulse;
+    }
+
+    _midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    _colorToScaleIndex(r, g, b) {
+      const { h, s, l } = rgbToHsl(r, g, b);
+      // Lightness selects the octave register: dark = warm low, bright = crystalline high
+      const octave = l < 0.33 ? 0 : l < 0.66 ? 1 : 2;
+      // Hue selects the pentatonic note degree; low-saturation neutrals follow lightness
+      const degree =
+        s < 0.08
+          ? Math.min(4, Math.floor(l * 5))
+          : Math.floor(((h + 18) % 360) / 72);
+      const index = clamp(octave * 5 + degree, 0, this.scaleMidi.length - 1);
+      return { index, h, s, l };
+    }
+
+    _triggerVoice(freq, { startTime, duration, gain, saturation, lightness, pan, isDrop }) {
+      const ctx = this.ctx;
+      const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      const overtoneGain = ctx.createGain();
+
+      // Liquid droplet body + subtle harmonic shimmer scaled by color saturation
+      osc.type = "sine";
+      overtone.type = "triangle";
+
+      const chirpRatio = isDrop ? 0.945 : 0.982;
+      const chirpMs = isDrop ? 0.028 : 0.018;
+      osc.frequency.setValueAtTime(freq * chirpRatio, startTime);
+      osc.frequency.exponentialRampToValueAtTime(freq, startTime + chirpMs);
+
+      const harmonicMult = saturation > 0.55 ? 3 : 2;
+      overtone.frequency.setValueAtTime(freq * harmonicMult, startTime);
+      overtoneGain.gain.setValueAtTime(0.03 + saturation * 0.14, startTime);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration * 0.55);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(950 + saturation * 2600 + lightness * 1500, startTime);
+      filter.Q.value = 1.4;
+
+      env.gain.setValueAtTime(0.0001, startTime);
+      env.gain.linearRampToValueAtTime(gain, startTime + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      osc.connect(filter);
+      overtone.connect(overtoneGain);
+      overtoneGain.connect(filter);
+      filter.connect(env);
+
+      let outNode = env;
+      if (typeof ctx.createStereoPanner === "function") {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(clamp(pan, -0.7, 0.7), startTime);
+        env.connect(panner);
+        outNode = panner;
+      }
+
+      outNode.connect(this.dryBus);
+      outNode.connect(this.wetBus);
+
+      osc.start(startTime);
+      overtone.start(startTime);
+      const stopAt = startTime + duration + 0.04;
+      osc.stop(stopAt);
+      overtone.stop(stopAt);
+    }
+
+    playColorNote(r, g, b, { pan = 0, velocity = 0.6, isDrop = false } = {}) {
+      if (!soundEnabled || !ripplesEnabled) return;
+      if (!this._ensureContext()) return;
+
+      const { index, s, l } = this._colorToScaleIndex(r, g, b);
+      const nowMs = performance.now();
+
+      if (!isDrop) {
+        const minGap = index === this.lastScaleIndex ? 190 : 85;
+        if (nowMs - this.lastNoteTime < minGap) return;
+      }
+
+      this.lastNoteTime = nowMs;
+      this.lastScaleIndex = index;
+
+      const now = this.ctx.currentTime;
+      const rootFreq = this._midiToFreq(this.scaleMidi[index]);
+      const baseGain = clamp(0.07 + velocity * 0.09, 0.06, 0.19);
+
+      if (isDrop) {
+        // Resonant water-drop chord bloom (root + fifth/harmony + octave shimmer)
+        this._triggerVoice(rootFreq, {
+          startTime: now,
+          duration: 1.55,
+          gain: baseGain * 1.15,
+          saturation: s,
+          lightness: l,
+          pan,
+          isDrop: true,
+        });
+
+        const fifthIdx = Math.min(this.scaleMidi.length - 1, index + 2);
+        if (fifthIdx !== index) {
+          this._triggerVoice(this._midiToFreq(this.scaleMidi[fifthIdx]), {
+            startTime: now + 0.04,
+            duration: 1.35,
+            gain: baseGain * 0.65,
+            saturation: s,
+            lightness: l,
+            pan: pan + 0.12,
+            isDrop: false,
+          });
+        }
+
+        const octIdx = Math.min(this.scaleMidi.length - 1, index + 5);
+        if (octIdx !== fifthIdx) {
+          this._triggerVoice(this._midiToFreq(this.scaleMidi[octIdx]), {
+            startTime: now + 0.085,
+            duration: 1.15,
+            gain: baseGain * 0.42,
+            saturation: s,
+            lightness: Math.min(1, l + 0.15),
+            pan: pan - 0.12,
+            isDrop: false,
+          });
+        }
+      } else {
+        this._triggerVoice(rootFreq, {
+          startTime: now,
+          duration: 0.75 + l * 0.35,
+          gain: baseGain,
+          saturation: s,
+          lightness: l,
+          pan,
+          isDrop: false,
+        });
+      }
+    }
+  }
+
+  const rippleSynth = new ColorRippleSynth();
+
+  // Unlock Web Audio on first user gesture anywhere on the page
+  const unlockAudio = () => rippleSynth.unlock();
+  window.addEventListener("pointerdown", unlockAudio, { capture: true, passive: true });
+  window.addEventListener("keydown", unlockAudio, { capture: true, passive: true });
 
   function preparePieceCache(piece) {
     if (piece._cache) return piece._cache;
@@ -354,12 +602,37 @@
       };
     }
 
+    _sampleColorAt(col, row) {
+      if (!this.cache) return null;
+      const c = clamp(Math.round(col), 0, this.cols - 1);
+      const r = clamp(Math.round(row), 0, this.rows - 1);
+      const idx = r * this.cols + c;
+
+      if (this.cache.rgb) {
+        const o = idx * 3;
+        return [this.cache.rgb[o], this.cache.rgb[o + 1], this.cache.rgb[o + 2]];
+      }
+
+      // Fallback for pieces without RGB color data: derive brightness from ASCII ramp density
+      const luma = Math.round((this.cache.darkIdx[idx] / RAMP_MAX) * 255);
+      return [luma, luma, luma];
+    }
+
+    _playAt(col, row, velocity, isDrop) {
+      if (!soundEnabled || !ripplesEnabled || !this.piece) return;
+      const rgb = this._sampleColorAt(col, row);
+      if (!rgb) return;
+      const pan = ((col / Math.max(1, this.cols - 1)) * 2 - 1) * 0.65;
+      rippleSynth.playColorNote(rgb[0], rgb[1], rgb[2], { pan, velocity, isDrop });
+    }
+
     _handlePointerEnter(e) {
       if (!ripplesEnabled) return;
       const pt = this._eventToGrid(e);
       if (!pt) return;
       this.lastPointer = pt;
       this.drop(pt.col, pt.row, 0.72, 2.3);
+      this._playAt(pt.col, pt.row, 0.55, false);
     }
 
     _handlePointerMove(e) {
@@ -370,6 +643,7 @@
       if (!this.lastPointer) {
         this.lastPointer = pt;
         this.drop(pt.col, pt.row, 0.55, 2.0);
+        this._playAt(pt.col, pt.row, 0.45, false);
         return;
       }
 
@@ -389,6 +663,7 @@
         this.drop(c, r, strength / Math.sqrt(steps), 2.0);
       }
 
+      this._playAt(pt.col, pt.row, clamp(0.3 + dist * 0.06, 0.35, 0.85), false);
       this.lastPointer = pt;
     }
 
@@ -398,6 +673,7 @@
       if (!pt) return;
       this.lastPointer = pt;
       this.drop(pt.col, pt.row, 1.9, 2.7);
+      this._playAt(pt.col, pt.row, 0.95, true);
     }
 
     _handlePointerLeave() {
@@ -694,6 +970,27 @@
     rippleToggleBtn.addEventListener("click", () => setRipplesEnabled(!ripplesEnabled));
   }
 
+  function updateSoundToggleUI() {
+    if (!soundToggleBtn) return;
+    soundToggleBtn.classList.toggle("active", soundEnabled);
+    soundToggleBtn.setAttribute("aria-pressed", String(soundEnabled));
+  }
+
+  function setSoundEnabled(enabled) {
+    soundEnabled = enabled;
+    localStorage.setItem("muse-sound", String(enabled));
+    updateSoundToggleUI();
+    if (enabled) {
+      rippleSynth.unlock();
+      // Play a gentle confirmation chime on enable
+      rippleSynth.playColorNote(229, 184, 135, { pan: 0, velocity: 0.65, isDrop: true });
+    }
+  }
+
+  if (soundToggleBtn) {
+    soundToggleBtn.addEventListener("click", () => setSoundEnabled(!soundEnabled));
+  }
+
   function setMode(mode) {
     currentMode = mode;
     document.body.setAttribute("data-mode", mode);
@@ -954,5 +1251,6 @@
 
   // Initial render
   updateRippleToggleUI();
+  updateSoundToggleUI();
   setMode(currentMode);
 })();

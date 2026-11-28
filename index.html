@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="A curated ASCII art portrait gallery." />
   <title>MUSE — ASCII Art Gallery</title>
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body data-mode="color">
   <header class="site-header">
@@ -26,6 +26,7 @@
           <button class="mode-btn" type="button" data-mode-btn="paper">Paper</button>
         </div>
         <button id="toggle-ripples" class="ripple-btn active" type="button" aria-pressed="true" title="Toggle water ripple waves">≈ Ripples</button>
+        <button id="toggle-sound" class="ripple-btn active" type="button" aria-pressed="true" title="Toggle melodic color soundscape">♪ Sound</button>
         <button id="open-studio" class="studio-btn" type="button">+ Studio</button>
       </div>
     </div>
@@ -36,7 +37,7 @@
       <p class="eyebrow">Exhibition No. 01 · Portraits in Monospace</p>
       <h1>Studies of a Muse</h1>
       <p class="lead">
-        Four moments translated into pure text—light, shadow, and color distilled into monospace characters. Glide your cursor across any plate to send water-like ripples through the portrait, or click to inspect full-size.
+        Four moments translated into pure text—light, shadow, and color distilled into monospace characters. Glide your cursor across any plate to ripple the portrait and hear its colors chime, or click to inspect full-size.
       </p>
     </section>
 
@@ -73,7 +74,7 @@
       <div class="lightbox-stage">
         <canvas id="lightbox-art" class="ascii-art ascii-canvas lightbox-art" role="img" aria-label="Full-size ASCII artwork"></canvas>
       </div>
-      <div class="lightbox-hint" aria-hidden="true">Move cursor to ripple · Click anywhere on the artwork to drop a wave</div>
+      <div class="lightbox-hint" aria-hidden="true">Move cursor to ripple &amp; play color melodies · Click anywhere on the artwork to drop a resonant chord</div>
     </div>
   </div>
 
@@ -118,6 +119,6 @@
   </div>
 
   <script src="art-data.js?v=2"></script>
-  <script src="script.js?v=2"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>
