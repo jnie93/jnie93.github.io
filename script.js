@@ -87,11 +87,11 @@
     return { h: h * 60, s, l };
   }
 
-  // Melodic water-drop synthesizer: maps hovered pixel color (HSL) to a D-major pentatonic scale
+  // Melodic formant synthesizer: sings "worm" at a pitch mapped to the hovered pixel's color (HSL)
   class ColorRippleSynth {
     constructor() {
-      // D major pentatonic across 3 octaves (D3 -> B5): always consonant & liquid
-      this.scaleMidi = [50, 52, 54, 57, 59, 62, 64, 66, 69, 71, 74, 76, 78, 81, 83];
+      // Vocal-range D major pentatonic (A2 -> B4) so F1/F2/F3 "worm" formants stay crisp & clear
+      this.scaleMidi = [45, 47, 50, 52, 54, 57, 59, 62, 64, 66, 69, 71];
       this.ctx = null;
       this.master = null;
       this.dryBus = null;
@@ -113,16 +113,16 @@
         compressor.release.value = 0.2;
 
         this.master = this.ctx.createGain();
-        this.master.gain.value = 0.42;
+        this.master.gain.value = 0.55;
 
         this.dryBus = this.ctx.createGain();
-        this.dryBus.gain.value = 0.78;
+        this.dryBus.gain.value = 0.82;
 
         this.wetBus = this.ctx.createGain();
-        this.wetBus.gain.value = 0.36;
+        this.wetBus.gain.value = 0.34;
 
         const reverb = this.ctx.createConvolver();
-        reverb.buffer = this._createReverbImpulse(1.55, 2.8);
+        reverb.buffer = this._createReverbImpulse(1.45, 2.9);
 
         this.dryBus.connect(compressor);
         this.wetBus.connect(reverb);
@@ -152,7 +152,6 @@
         for (let i = 0; i < length; i++) {
           const env = Math.pow(1 - i / length, decay);
           const white = Math.random() * 2 - 1;
-          // Gentle one-pole lowpass so the reverb tail feels warm and aquatic
           lp = lp * 0.65 + white * 0.35;
           data[i] = lp * env;
         }
@@ -166,56 +165,120 @@
 
     _colorToScaleIndex(r, g, b) {
       const { h, s, l } = rgbToHsl(r, g, b);
-      // Lightness selects the octave register: dark = warm low, bright = crystalline high
-      const octave = l < 0.33 ? 0 : l < 0.66 ? 1 : 2;
-      // Hue selects the pentatonic note degree; low-saturation neutrals follow lightness
+      // Lightness selects the vocal register; hue selects the pentatonic note degree
+      const register = l < 0.34 ? 0 : l < 0.67 ? 1 : 2;
       const degree =
         s < 0.08
           ? Math.min(4, Math.floor(l * 5))
           : Math.floor(((h + 18) % 360) / 72);
-      const index = clamp(octave * 5 + degree, 0, this.scaleMidi.length - 1);
+      const index = clamp(register * 4 + degree, 0, this.scaleMidi.length - 1);
       return { index, h, s, l };
     }
 
     _triggerVoice(freq, { startTime, duration, gain, saturation, lightness, pan, isDrop }) {
       const ctx = this.ctx;
+      const t0 = startTime;
+      // Scale phoneme timing proportionally to syllable duration: /w/ -> /ɜː/ -> /r/ -> /m/
+      const tW = t0 + duration * 0.16;
+      const tEr = t0 + duration * 0.44;
+      const tR = t0 + duration * 0.62;
+      const tM = t0 + duration * 0.72;
+      const tEnd = t0 + duration;
+
+      // Glottal pulse source (sawtooth + gentle sub-triangle) with natural singing vibrato
       const osc = ctx.createOscillator();
-      const overtone = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
+      osc.type = "sawtooth";
+      const startPitch = isDrop ? freq * 0.94 : freq * 0.97;
+      osc.frequency.setValueAtTime(startPitch, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq, tW);
+
+      const vibrato = ctx.createOscillator();
+      const vibGain = ctx.createGain();
+      vibrato.frequency.value = 5.4;
+      vibGain.gain.setValueAtTime(0, t0);
+      vibGain.gain.linearRampToValueAtTime(freq * 0.006, tEr);
+      vibrato.connect(vibGain);
+      vibGain.connect(osc.frequency);
+
+      // Glottal spectral tilt so the vocal tone is warm rather than buzzy
+      const tilt = ctx.createBiquadFilter();
+      tilt.type = "lowpass";
+      tilt.frequency.setValueAtTime(2400 + saturation * 1300 + lightness * 600, t0);
+      tilt.Q.value = 0.7;
+      osc.connect(tilt);
+
+      // Three parallel vocal-tract formant filters shaping "w — er — r — m"
+      const f1 = ctx.createBiquadFilter();
+      const f2 = ctx.createBiquadFilter();
+      const f3 = ctx.createBiquadFilter();
+      f1.type = "bandpass";
+      f2.type = "bandpass";
+      f3.type = "bandpass";
+      f1.Q.value = 5.2;
+      f2.Q.value = 7.2;
+      f3.Q.value = 9.0;
+
+      // F1: /w/ 280 Hz -> /ɜː/ 495 Hz -> /r/ 455 Hz -> /m/ 260 Hz (bilabial nasal murmur)
+      f1.frequency.setValueAtTime(280, t0);
+      f1.frequency.linearRampToValueAtTime(495, tW);
+      f1.frequency.linearRampToValueAtTime(455, tR);
+      f1.frequency.linearRampToValueAtTime(260, tM);
+
+      // F2: /w/ 610 Hz -> /ɜː/ 1350 Hz -> /r/ 1220 Hz -> /m/ 900 Hz
+      f2.frequency.setValueAtTime(610, t0);
+      f2.frequency.linearRampToValueAtTime(1350, tW);
+      f2.frequency.linearRampToValueAtTime(1220, tR);
+      f2.frequency.linearRampToValueAtTime(900, tM);
+
+      // F3: /w/ 2250 Hz -> /ɜː/ 1700 Hz -> /r/ 1540 Hz (distinctive rhotic dip!) -> /m/ 2150 Hz
+      f3.frequency.setValueAtTime(2250, t0);
+      f3.frequency.linearRampToValueAtTime(1700, tW);
+      f3.frequency.linearRampToValueAtTime(1540, tR);
+      f3.frequency.linearRampToValueAtTime(2150, tM);
+
+      const g1 = ctx.createGain();
+      const g2 = ctx.createGain();
+      const g3 = ctx.createGain();
+      const bright = 0.85 + saturation * 0.3;
+
+      g1.gain.setValueAtTime(1.15, t0);
+      g1.gain.setValueAtTime(1.05, tR);
+      g1.gain.linearRampToValueAtTime(0.95, tM);
+
+      g2.gain.setValueAtTime(0.42 * bright, t0);
+      g2.gain.linearRampToValueAtTime(0.88 * bright, tW);
+      g2.gain.setValueAtTime(0.82 * bright, tR);
+      // Lip closure for /m/ dampens upper formants sharply
+      g2.gain.linearRampToValueAtTime(0.14, tM);
+
+      g3.gain.setValueAtTime(0.22 * bright, t0);
+      g3.gain.linearRampToValueAtTime(0.56 * bright, tW);
+      g3.gain.linearRampToValueAtTime(0.62 * bright, tR);
+      g3.gain.linearRampToValueAtTime(0.06, tM);
+
       const env = ctx.createGain();
-      const overtoneGain = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(gain * 0.72, t0 + 0.025);
+      env.gain.linearRampToValueAtTime(gain * 1.05, tW);
+      env.gain.linearRampToValueAtTime(gain * 0.9, tR);
+      // Distinct dip into warm humming /m/ tail
+      env.gain.linearRampToValueAtTime(gain * 0.45, tM);
+      env.gain.exponentialRampToValueAtTime(0.0001, tEnd);
 
-      // Liquid droplet body + subtle harmonic shimmer scaled by color saturation
-      osc.type = "sine";
-      overtone.type = "triangle";
-
-      const chirpRatio = isDrop ? 0.945 : 0.982;
-      const chirpMs = isDrop ? 0.028 : 0.018;
-      osc.frequency.setValueAtTime(freq * chirpRatio, startTime);
-      osc.frequency.exponentialRampToValueAtTime(freq, startTime + chirpMs);
-
-      const harmonicMult = saturation > 0.55 ? 3 : 2;
-      overtone.frequency.setValueAtTime(freq * harmonicMult, startTime);
-      overtoneGain.gain.setValueAtTime(0.03 + saturation * 0.14, startTime);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration * 0.55);
-
-      filter.type = "lowpass";
-      filter.frequency.setValueAtTime(950 + saturation * 2600 + lightness * 1500, startTime);
-      filter.Q.value = 1.4;
-
-      env.gain.setValueAtTime(0.0001, startTime);
-      env.gain.linearRampToValueAtTime(gain, startTime + 0.012);
-      env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-
-      osc.connect(filter);
-      overtone.connect(overtoneGain);
-      overtoneGain.connect(filter);
-      filter.connect(env);
+      tilt.connect(f1);
+      tilt.connect(f2);
+      tilt.connect(f3);
+      f1.connect(g1);
+      f2.connect(g2);
+      f3.connect(g3);
+      g1.connect(env);
+      g2.connect(env);
+      g3.connect(env);
 
       let outNode = env;
       if (typeof ctx.createStereoPanner === "function") {
         const panner = ctx.createStereoPanner();
-        panner.pan.setValueAtTime(clamp(pan, -0.7, 0.7), startTime);
+        panner.pan.setValueAtTime(clamp(pan, -0.7, 0.7), t0);
         env.connect(panner);
         outNode = panner;
       }
@@ -223,11 +286,11 @@
       outNode.connect(this.dryBus);
       outNode.connect(this.wetBus);
 
-      osc.start(startTime);
-      overtone.start(startTime);
-      const stopAt = startTime + duration + 0.04;
+      osc.start(t0);
+      vibrato.start(t0);
+      const stopAt = tEnd + 0.05;
       osc.stop(stopAt);
-      overtone.stop(stopAt);
+      vibrato.stop(stopAt);
     }
 
     playColorNote(r, g, b, { pan = 0, velocity = 0.6, isDrop = false } = {}) {
@@ -238,7 +301,7 @@
       const nowMs = performance.now();
 
       if (!isDrop) {
-        const minGap = index === this.lastScaleIndex ? 190 : 85;
+        const minGap = index === this.lastScaleIndex ? 300 : 155;
         if (nowMs - this.lastNoteTime < minGap) return;
       }
 
@@ -247,49 +310,49 @@
 
       const now = this.ctx.currentTime;
       const rootFreq = this._midiToFreq(this.scaleMidi[index]);
-      const baseGain = clamp(0.07 + velocity * 0.09, 0.06, 0.19);
+      const baseGain = clamp(0.18 + velocity * 0.16, 0.16, 0.36);
 
       if (isDrop) {
-        // Resonant water-drop chord bloom (root + fifth/harmony + octave shimmer)
+        // Choral "worm" chord bloom on click/tap
         this._triggerVoice(rootFreq, {
           startTime: now,
-          duration: 1.55,
-          gain: baseGain * 1.15,
+          duration: 0.72,
+          gain: baseGain * 1.1,
           saturation: s,
           lightness: l,
           pan,
           isDrop: true,
         });
 
-        const fifthIdx = Math.min(this.scaleMidi.length - 1, index + 2);
-        if (fifthIdx !== index) {
-          this._triggerVoice(this._midiToFreq(this.scaleMidi[fifthIdx]), {
-            startTime: now + 0.04,
-            duration: 1.35,
-            gain: baseGain * 0.65,
+        const harmIdx = Math.min(this.scaleMidi.length - 1, index + 2);
+        if (harmIdx !== index) {
+          this._triggerVoice(this._midiToFreq(this.scaleMidi[harmIdx]), {
+            startTime: now + 0.045,
+            duration: 0.68,
+            gain: baseGain * 0.72,
             saturation: s,
             lightness: l,
-            pan: pan + 0.12,
+            pan: pan + 0.15,
             isDrop: false,
           });
         }
 
-        const octIdx = Math.min(this.scaleMidi.length - 1, index + 5);
-        if (octIdx !== fifthIdx) {
-          this._triggerVoice(this._midiToFreq(this.scaleMidi[octIdx]), {
-            startTime: now + 0.085,
-            duration: 1.15,
-            gain: baseGain * 0.42,
+        const upperIdx = Math.min(this.scaleMidi.length - 1, index + 4);
+        if (upperIdx !== harmIdx) {
+          this._triggerVoice(this._midiToFreq(this.scaleMidi[upperIdx]), {
+            startTime: now + 0.09,
+            duration: 0.64,
+            gain: baseGain * 0.52,
             saturation: s,
             lightness: Math.min(1, l + 0.15),
-            pan: pan - 0.12,
+            pan: pan - 0.15,
             isDrop: false,
           });
         }
       } else {
         this._triggerVoice(rootFreq, {
           startTime: now,
-          duration: 0.75 + l * 0.35,
+          duration: 0.46 + l * 0.12,
           gain: baseGain,
           saturation: s,
           lightness: l,
