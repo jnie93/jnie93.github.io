@@ -3,122 +3,174 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="A curated ASCII art portrait gallery." />
-  <title>MUSE — ASCII Art Gallery</title>
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <meta name="description" content="A personal Health, Work, Play, and Love check-in tracker and reflective journal." />
+  <title>Compass — Health · Work · Play · Love Journal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
-<body data-mode="color">
+<body data-theme="paper">
   <header class="site-header">
     <div class="container header-inner">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">░▒▓</span>
+        <svg class="brand-mark" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+          <circle cx="13" cy="4.5" r="3" fill="var(--health)" />
+          <circle cx="21.5" cy="13" r="3" fill="var(--work)" />
+          <circle cx="13" cy="21.5" r="3" fill="var(--play)" />
+          <circle cx="4.5" cy="13" r="3" fill="var(--love)" />
+        </svg>
         <div class="brand-text">
-          <a href="#" class="brand-title">MUSE</a>
-          <span class="brand-sub">ASCII Exhibition</span>
+          <a href="#" class="brand-title">Compass</a>
+          <span class="brand-sub">Health · Work · Play · Love</span>
         </div>
       </div>
 
-      <div class="controls">
-        <div class="mode-group" role="group" aria-label="Rendering style">
-          <button class="mode-btn active" type="button" data-mode-btn="color">Color</button>
-          <button class="mode-btn" type="button" data-mode-btn="noir">Noir</button>
-          <button class="mode-btn" type="button" data-mode-btn="amber">Amber</button>
-          <button class="mode-btn" type="button" data-mode-btn="paper">Paper</button>
-        </div>
-        <button id="toggle-ripples" class="ripple-btn active" type="button" aria-pressed="true" title="Toggle water ripple waves">≈ Ripples</button>
-        <button id="toggle-sound" class="ripple-btn active" type="button" aria-pressed="true" title="Toggle melodic color soundscape">♪ Sound</button>
-        <button id="open-studio" class="studio-btn" type="button">+ Studio</button>
+      <div class="header-actions">
+        <button id="export-md-btn" class="ghost-btn" type="button" title="Download all journal entries as Markdown">Export .md</button>
+        <button id="export-json-btn" class="ghost-btn" type="button" title="Backup journal as JSON">Backup</button>
+        <label class="ghost-btn import-label" for="import-json-input" title="Restore journal from JSON backup">
+          Restore
+          <input id="import-json-input" type="file" accept="application/json" />
+        </label>
+        <button id="theme-toggle" class="icon-toggle" type="button" aria-label="Toggle evening theme" title="Switch Paper / Evening theme">
+          <span id="theme-icon" aria-hidden="true">☾</span>
+        </button>
       </div>
     </div>
   </header>
 
-  <main>
-    <section class="intro container">
-      <p class="eyebrow">Exhibition No. 01 · Portraits in Monospace</p>
-      <h1>Studies of a Muse</h1>
-      <p class="lead">
-        Four moments translated into pure text—light, shadow, and color distilled into monospace characters. Glide your cursor across any plate to ripple the portrait and hear its colors chime, or click to inspect full-size.
-      </p>
+  <main class="container main-content">
+    <!-- Check-In Composer -->
+    <section class="checkin-section" aria-labelledby="checkin-heading">
+      <div class="checkin-hero">
+        <div class="checkin-intro">
+          <p class="eyebrow">Life Balance Check-In</p>
+          <h1 id="checkin-heading">How full are your four gauges?</h1>
+          <p class="lead">
+            Rate Health, Work, Play, and Love from 0 to 4 and add a short reflection under each. Every check-in is collated into your personal journal below.
+          </p>
+
+          <div class="meta-fields">
+            <label class="field-group">
+              <span class="field-label">Date</span>
+              <input id="entry-date" class="text-input mono-input" type="date" />
+            </label>
+            <label class="field-group field-title">
+              <span class="field-label">Entry Title <span class="optional">(optional)</span></span>
+              <input id="entry-title" class="text-input" type="text" maxlength="90" placeholder="e.g. Quiet Sunday reset, Post-launch week…" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Live Visual Balance Compass -->
+        <aside class="compass-card" aria-label="Live balance visualization">
+          <div class="compass-header">
+            <span class="compass-label">Current Balance</span>
+            <span id="live-total" class="compass-score">8 / 16</span>
+          </div>
+          <div class="compass-visual">
+            <svg id="compass-svg" viewBox="0 0 240 240" role="img" aria-label="Four-pillar balance radar chart">
+              <!-- Concentric rings for 1, 2, 3, 4 (maxR = 76) -->
+              <g class="radar-grid">
+                <polygon points="120,101 139,120 120,139 101,120" />
+                <polygon points="120,82 158,120 120,158 82,120" />
+                <polygon points="120,63 177,120 120,177 63,120" />
+                <polygon points="120,44 196,120 120,196 44,120" />
+                <line x1="120" y1="44" x2="120" y2="196" />
+                <line x1="44" y1="120" x2="196" y2="120" />
+              </g>
+              <!-- Filled balance polygon -->
+              <polygon id="radar-shape" class="radar-shape" points="120,82 158,120 120,158 82,120" />
+              <!-- Pillar vertices -->
+              <circle id="dot-health" class="radar-dot" cx="120" cy="82" r="4.8" fill="var(--health)" />
+              <circle id="dot-work" class="radar-dot" cx="158" cy="120" r="4.8" fill="var(--work)" />
+              <circle id="dot-play" class="radar-dot" cx="120" cy="158" r="4.8" fill="var(--play)" />
+              <circle id="dot-love" class="radar-dot" cx="82" cy="120" r="4.8" fill="var(--love)" />
+              <!-- Axis labels -->
+              <text x="120" y="26" text-anchor="middle" class="radar-label" data-pillar="health">HEALTH</text>
+              <text x="220" y="123" text-anchor="middle" class="radar-label" data-pillar="work">WORK</text>
+              <text x="120" y="220" text-anchor="middle" class="radar-label" data-pillar="play">PLAY</text>
+              <text x="20" y="123" text-anchor="middle" class="radar-label" data-pillar="love">LOVE</text>
+            </svg>
+          </div>
+          <div class="compass-legend">
+            <span class="legend-item" data-pillar="health">H <strong id="legend-health">2</strong></span>
+            <span class="legend-item" data-pillar="work">W <strong id="legend-work">2</strong></span>
+            <span class="legend-item" data-pillar="play">P <strong id="legend-play">2</strong></span>
+            <span class="legend-item" data-pillar="love">L <strong id="legend-love">2</strong></span>
+          </div>
+        </aside>
+      </div>
+
+      <form id="checkin-form" class="checkin-form" novalidate>
+        <div id="pillars-grid" class="pillars-grid"></div>
+
+        <div class="form-footer">
+          <p id="form-status" class="form-status" role="status" aria-live="polite">
+            Saved locally in your browser · Nothing is sent to a server
+          </p>
+          <div class="form-actions">
+            <button id="cancel-edit-btn" class="ghost-btn" type="button" hidden>Cancel Edit</button>
+            <button id="reset-form-btn" class="ghost-btn" type="button">Reset</button>
+            <button id="save-entry-btn" class="primary-btn" type="submit">Save Journal Entry</button>
+          </div>
+        </div>
+      </form>
     </section>
 
-    <section class="gallery-section container" aria-label="ASCII Art Gallery">
-      <div id="gallery-grid" class="gallery-grid"></div>
+    <!-- Trends & Averages (shown when entries exist) -->
+    <section id="trends-section" class="trends-section" hidden aria-labelledby="trends-heading">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Patterns Over Time</p>
+          <h2 id="trends-heading">Balance Overview</h2>
+        </div>
+        <span id="trends-count" class="count-pill"></span>
+      </div>
+
+      <div class="trends-grid">
+        <div id="averages-list" class="averages-card"></div>
+        <div id="sparkline-card" class="sparkline-card">
+          <div class="sparkline-head">
+            <span class="compass-label">Recent Check-Ins</span>
+            <div class="sparkline-keys">
+              <span class="key-dot" data-pillar="health">Health</span>
+              <span class="key-dot" data-pillar="work">Work</span>
+              <span class="key-dot" data-pillar="play">Play</span>
+              <span class="key-dot" data-pillar="love">Love</span>
+            </div>
+          </div>
+          <div id="sparkline-wrap" class="sparkline-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collated Journal Archive -->
+    <section class="journal-section" aria-labelledby="journal-heading">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Collated Reflections</p>
+          <h2 id="journal-heading">Journal Archive</h2>
+        </div>
+        <div class="journal-tools">
+          <input id="journal-search" class="search-input" type="search" placeholder="Search entries…" aria-label="Search journal entries" />
+        </div>
+      </div>
+
+      <div id="journal-list" class="journal-list"></div>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p>© <span id="year"></span> James Nie · Curated in Monospace</p>
+      <p>Compass · Private local journal stored in your browser</p>
       <a href="https://github.com/jnie93/jnie93.github.io" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
     </div>
   </footer>
 
-  <!-- Full-screen Lightbox Modal -->
-  <div id="lightbox" class="modal" hidden aria-modal="true" role="dialog" aria-labelledby="lightbox-title">
-    <div class="modal-backdrop" data-close-modal></div>
-    <div class="modal-dialog lightbox-dialog">
-      <div class="modal-header">
-        <div>
-          <span id="lightbox-meta" class="plate-numeral"></span>
-          <h2 id="lightbox-title"></h2>
-          <p id="lightbox-subtitle" class="plate-subtitle"></p>
-        </div>
-        <div class="lightbox-actions">
-          <button id="lightbox-prev" class="icon-btn" type="button" title="Previous (←)" aria-label="Previous piece">←</button>
-          <button id="lightbox-next" class="icon-btn" type="button" title="Next (→)" aria-label="Next piece">→</button>
-          <button id="copy-ascii" class="action-btn" type="button">Copy ASCII</button>
-          <button id="download-ascii" class="action-btn" type="button">Download .txt</button>
-          <button class="icon-btn" type="button" data-close-modal title="Close (Esc)" aria-label="Close">✕</button>
-        </div>
-      </div>
-      <div class="lightbox-stage">
-        <canvas id="lightbox-art" class="ascii-art ascii-canvas lightbox-art" role="img" aria-label="Full-size ASCII artwork"></canvas>
-      </div>
-      <div class="lightbox-hint" aria-hidden="true">Move cursor to ripple &amp; play color melodies · Click anywhere on the artwork to drop a resonant chord</div>
-    </div>
-  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <!-- Local Photo-to-ASCII Studio Modal -->
-  <div id="studio-modal" class="modal" hidden aria-modal="true" role="dialog" aria-labelledby="studio-title">
-    <div class="modal-backdrop" data-close-studio></div>
-    <div class="modal-dialog studio-dialog">
-      <div class="modal-header">
-        <div>
-          <span class="plate-numeral">LOCAL STUDIO</span>
-          <h2 id="studio-title">Convert a New Photo</h2>
-          <p class="plate-subtitle">Runs 100% locally in your browser—nothing is uploaded.</p>
-        </div>
-        <button class="icon-btn" type="button" data-close-studio title="Close (Esc)" aria-label="Close">✕</button>
-      </div>
-
-      <div class="studio-body">
-        <div class="studio-controls">
-          <label class="file-drop" for="studio-file">
-            <input id="studio-file" type="file" accept="image/*" />
-            <span>Drop or choose a photo</span>
-          </label>
-          <label class="slider-label">
-            <span>Width: <strong id="studio-width-val">92</strong> cols</span>
-            <input id="studio-width" type="range" min="48" max="130" value="92" />
-          </label>
-          <label class="slider-label">
-            <span>Contrast: <strong id="studio-contrast-val">1.2</strong></span>
-            <input id="studio-contrast" type="range" min="0.8" max="1.8" step="0.05" value="1.2" />
-          </label>
-          <div class="studio-buttons">
-            <button id="studio-add" class="action-btn primary" type="button" disabled>Add to Gallery (Preview)</button>
-            <button id="studio-copy" class="action-btn" type="button" disabled>Copy ASCII</button>
-          </div>
-        </div>
-        <div class="studio-preview-wrap">
-          <p id="studio-empty" class="studio-empty">Choose a photo to preview its ASCII portrait here.</p>
-          <canvas id="studio-preview" class="ascii-art ascii-canvas studio-preview" hidden role="img" aria-label="Studio ASCII preview"></canvas>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script src="art-data.js?v=2"></script>
-  <script src="script.js?v=5"></script>
+  <script src="script.js?v=10"></script>
 </body>
 </html>

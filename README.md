@@ -1,13 +1,15 @@
-# jnie93.github.io — MUSE ASCII Art Gallery
+# jnie93.github.io — Compass (Health · Work · Play · Love)
 
-A curated ASCII art portrait gallery hosted on GitHub Pages at https://jnie93.github.io/.
+A calm, private check-in tracker and reflective journal for **Health**, **Work**, **Play**, and **Love**, hosted on GitHub Pages at https://jnie93.github.io/.
 
 ## Features
 
-- **Four rendering modes:** Color ASCII, Noir (Monochrome), Phosphor Amber, and Archival Paper
-- **Full-screen Lightbox:** Click any plate to inspect full-size, navigate with `←` / `→`, copy raw ASCII, or download as `.txt`
-- **Local Studio:** Click **+ Studio** to convert additional photos into ASCII art 100% locally in your browser (nothing is uploaded)
-- **Privacy-friendly:** Only generated ASCII text and color maps are stored in `art-data.js`; no raw photos are committed to the repository
+- **0–4 Life Balance Gauges:** Rate Health, Work, Play, and Love from 0 (*Empty*) to 4 (*Overflowing*) with a live 4-axis balance radar
+- **Paragraph Reflections:** Write a reflection paragraph under each pillar for every check-in
+- **Collated Journal Archive:** Every submission is saved locally in your browser and collated into a searchable, editable journal entry
+- **Trends Over Time:** View per-pillar averages and a multi-line history sparkline across recent check-ins
+- **Portable Data:** Copy individual entries as Markdown, export your full journal as `.md`, or back up / restore via JSON
+- **Paper & Evening Themes:** Switch between warm archival Paper and dark Evening modes
 
 ## Local Preview
 
