@@ -661,35 +661,632 @@
     renderJournal();
   });
 
-  // Export Markdown
-  exportMdBtn.addEventListener("click", () => {
-    if (entries.length === 0) {
-      showToast("No entries to export yet");
+  // =========================================================================
+  // Goals & Horizons (Monthly, Quarterly, Yearly)
+  // =========================================================================
+  const GOALS_STORAGE_KEY = "compass-hwpl-goals-v1";
+  const VIEW_STORAGE_KEY = "compass-hwpl-view";
+
+  const HORIZON_PROMPTS = {
+    monthly: [
+      {
+        id: "theme",
+        title: "Theme & Focus",
+        hint: "What one word or intention anchors this month?",
+        placeholder: "e.g. Consistency over intensity, slowing down, shipping…",
+      },
+      {
+        id: "win",
+        title: "What makes this month a win?",
+        hint: "Looking back on the last day of the month, what will matter most?",
+        placeholder: "Write 2–3 outcomes or feelings that would make this month meaningful…",
+      },
+      {
+        id: "reflection",
+        title: "Monthly Reflection",
+        hint: "What went well, what surprised you, and what are you carrying forward?",
+        placeholder: "Capture lessons learned and moments worth remembering…",
+      },
+    ],
+    quarterly: [
+      {
+        id: "bets",
+        title: "Big Bets This Quarter",
+        hint: "What are the 2–3 high-leverage shifts you want to make in these 90 days?",
+        placeholder: "Name the major milestones or projects you are committing to…",
+      },
+      {
+        id: "systems",
+        title: "Habits & Systems",
+        hint: "What weekly rhythms or boundaries will make these goals inevitable?",
+        placeholder: "e.g. Morning runs 3x/week, Sunday planning, no screens after 10pm…",
+      },
+      {
+        id: "review",
+        title: "Quarterly Review",
+        hint: "What worked, what drained you, and what should you drop next quarter?",
+        placeholder: "Reflect honestly on momentum and course corrections…",
+      },
+    ],
+    yearly: [
+      {
+        id: "northstar",
+        title: "North Star for the Year",
+        hint: "If this year were a chapter in your life, what would its title be?",
+        placeholder: "Describe the overarching direction and energy you want for this year…",
+      },
+      {
+        id: "pillars",
+        title: "Health · Work · Play · Love Vision",
+        hint: "How do you want each of your four life gauges to feel by year's end?",
+        placeholder: "Sketch a vivid picture of balance across Health, Work, Play, and Love…",
+      },
+      {
+        id: "milestones",
+        title: "Year-in-Review & Milestones",
+        hint: "Collect proud moments, breakthroughs, and turning points throughout the year.",
+        placeholder: "Add highlights and reflections as the year unfolds…",
+      },
+    ],
+  };
+
+  const GOAL_STATUS_LABELS = {
+    not_started: "Not Started",
+    in_progress: "In Progress",
+    completed: "Completed",
+  };
+
+  const PILLAR_NAMES = {
+    health: "Health",
+    work: "Work",
+    play: "Play",
+    love: "Love",
+    general: "General",
+  };
+
+  // Goals DOM references
+  const viewTabBtns = document.querySelectorAll("[data-view-tab]");
+  const viewJournal = document.getElementById("view-journal");
+  const viewGoals = document.getElementById("view-goals");
+
+  const horizonTabBtns = document.querySelectorAll("[data-horizon]");
+  const periodPrevBtn = document.getElementById("period-prev");
+  const periodNextBtn = document.getElementById("period-next");
+  const periodTodayBtn = document.getElementById("period-today");
+  const periodLabelEl = document.getElementById("period-label");
+  const horizonPeriodBadge = document.getElementById("horizon-period-badge");
+  const horizonAvgPct = document.getElementById("horizon-avg-pct");
+  const horizonGoalCount = document.getElementById("horizon-goal-count");
+  const horizonAvgBar = document.getElementById("horizon-avg-bar");
+
+  const promptsGrid = document.getElementById("prompts-grid");
+  const promptsSavedState = document.getElementById("prompts-saved-state");
+
+  const goalForm = document.getElementById("goal-form");
+  const goalTitleInput = document.getElementById("goal-title-input");
+  const goalPillarInput = document.getElementById("goal-pillar-input");
+  const goalWhyInput = document.getElementById("goal-why-input");
+  const goalPeriodHint = document.getElementById("goal-period-hint");
+
+  const goalFilterBtns = document.querySelectorAll("[data-goal-filter]");
+  const goalsListEl = document.getElementById("goals-list");
+
+  function loadGoalsStore() {
+    try {
+      const raw = localStorage.getItem(GOALS_STORAGE_KEY);
+      if (!raw) return { goals: [], prompts: {} };
+      const parsed = JSON.parse(raw);
+      return {
+        goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+        prompts: parsed.prompts && typeof parsed.prompts === "object" ? parsed.prompts : {},
+      };
+    } catch {
+      return { goals: [], prompts: {} };
+    }
+  }
+
+  let goalsStore = loadGoalsStore();
+
+  function persistGoalsStore() {
+    localStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(goalsStore));
+  }
+
+  // Horizon & period state
+  const nowDate = new Date();
+  let activeHorizon = "monthly";
+  let periodYear = nowDate.getFullYear();
+  let periodMonth = nowDate.getMonth(); // 0..11
+  let periodQuarter = Math.floor(nowDate.getMonth() / 3) + 1; // 1..4
+  let activeGoalFilter = "all";
+  const openProgressComposers = new Set();
+
+  function currentPeriodKey() {
+    if (activeHorizon === "monthly") {
+      return `monthly:${periodYear}-${String(periodMonth + 1).padStart(2, "0")}`;
+    }
+    if (activeHorizon === "quarterly") {
+      return `quarterly:${periodYear}-Q${periodQuarter}`;
+    }
+    return `yearly:${periodYear}`;
+  }
+
+  function formatPeriodLabel(horizon = activeHorizon, y = periodYear, m = periodMonth, q = periodQuarter) {
+    if (horizon === "monthly") {
+      return new Date(y, m, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    }
+    if (horizon === "quarterly") {
+      return `Q${q} ${y}`;
+    }
+    return String(y);
+  }
+
+  function formatPeriodKeyLabel(key) {
+    const [horizon, val] = String(key).split(":");
+    if (horizon === "monthly" && val) {
+      const [y, m] = val.split("-").map(Number);
+      return formatPeriodLabel("monthly", y, m - 1, 1);
+    }
+    if (horizon === "quarterly" && val) {
+      const [y, qPart] = val.split("-Q");
+      return `Q${qPart} ${y}`;
+    }
+    return val || key;
+  }
+
+  function stepPeriod(delta) {
+    if (activeHorizon === "monthly") {
+      const d = new Date(periodYear, periodMonth + delta, 1);
+      periodYear = d.getFullYear();
+      periodMonth = d.getMonth();
+      periodQuarter = Math.floor(periodMonth / 3) + 1;
+    } else if (activeHorizon === "quarterly") {
+      const totalQ = periodYear * 4 + (periodQuarter - 1) + delta;
+      periodYear = Math.floor(totalQ / 4);
+      periodQuarter = ((totalQ % 4) + 4) % 4 + 1;
+      periodMonth = (periodQuarter - 1) * 3;
+    } else {
+      periodYear += delta;
+    }
+    renderGoalsView();
+  }
+
+  function resetToCurrentPeriod() {
+    const n = new Date();
+    periodYear = n.getFullYear();
+    periodMonth = n.getMonth();
+    periodQuarter = Math.floor(n.getMonth() / 3) + 1;
+    renderGoalsView();
+  }
+
+  // View Switcher
+  function setActiveView(view) {
+    const isGoals = view === "goals";
+    viewJournal.hidden = isGoals;
+    viewGoals.hidden = !isGoals;
+    viewTabBtns.forEach((btn) => {
+      const active = btn.dataset.viewTab === view;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    localStorage.setItem(VIEW_STORAGE_KEY, view);
+    if (isGoals) {
+      renderGoalsView();
+    }
+  }
+
+  viewTabBtns.forEach((btn) => {
+    btn.addEventListener("click", () => setActiveView(btn.dataset.viewTab));
+  });
+
+  horizonTabBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeHorizon = btn.dataset.horizon;
+      horizonTabBtns.forEach((b) => {
+        const active = b.dataset.horizon === activeHorizon;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderGoalsView();
+    });
+  });
+
+  periodPrevBtn.addEventListener("click", () => stepPeriod(-1));
+  periodNextBtn.addEventListener("click", () => stepPeriod(1));
+  periodTodayBtn.addEventListener("click", resetToCurrentPeriod);
+
+  goalFilterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeGoalFilter = btn.dataset.goalFilter;
+      goalFilterBtns.forEach((b) => {
+        b.classList.toggle("active", b.dataset.goalFilter === activeGoalFilter);
+      });
+      renderGoalsList();
+    });
+  });
+
+  // Guided Prompts Renderer (auto-saves per horizon + period)
+  let promptSaveTimer = null;
+
+  function renderPrompts() {
+    const key = currentPeriodKey();
+    const saved = goalsStore.prompts[key] || {};
+    const prompts = HORIZON_PROMPTS[activeHorizon] || [];
+
+    promptsGrid.innerHTML = "";
+    prompts.forEach((p) => {
+      const card = document.createElement("div");
+      card.className = "prompt-card";
+      card.innerHTML = `
+        <div>
+          <h3 class="prompt-title">${p.title}</h3>
+          <p class="prompt-hint">${p.hint}</p>
+        </div>
+        <textarea class="pillar-note prompt-textarea" placeholder="${p.placeholder}" aria-label="${p.title}"></textarea>
+      `;
+
+      const textarea = card.querySelector("textarea");
+      textarea.value = saved[p.id] || "";
+
+      textarea.addEventListener("input", () => {
+        if (!goalsStore.prompts[key]) goalsStore.prompts[key] = {};
+        goalsStore.prompts[key][p.id] = textarea.value;
+        persistGoalsStore();
+        promptsSavedState.textContent = "Saving…";
+        clearTimeout(promptSaveTimer);
+        promptSaveTimer = setTimeout(() => {
+          promptsSavedState.textContent = "Saved locally";
+        }, 350);
+      });
+
+      promptsGrid.appendChild(card);
+    });
+  }
+
+  // Add Goal
+  goalForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = goalTitleInput.value.trim();
+    if (!title) {
+      goalTitleInput.focus();
+      showToast("Enter a goal title first");
       return;
     }
-    const md = [
-      "# Compass — Health · Work · Play · Love Journal",
-      "",
-      ...entries.map((entry) => entryToMarkdown(entry)),
-    ].join("\n---\n\n");
 
-    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const newGoal = {
+      id: `goal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      horizon: activeHorizon,
+      periodKey: currentPeriodKey(),
+      title,
+      pillar: goalPillarInput.value || "general",
+      why: goalWhyInput.value.trim(),
+      status: "in_progress",
+      progress: 0,
+      updates: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    goalsStore.goals.unshift(newGoal);
+    persistGoalsStore();
+    goalTitleInput.value = "";
+    goalWhyInput.value = "";
+    renderGoalsSummary();
+    renderGoalsList();
+    showToast(`Added goal to ${formatPeriodLabel()}`);
+  });
+
+  function renderGoalsSummary() {
+    const key = currentPeriodKey();
+    const periodGoals = goalsStore.goals.filter((g) => g.periodKey === key);
+    const label = formatPeriodLabel();
+
+    periodLabelEl.textContent = label;
+    goalPeriodHint.textContent = `Adding to ${label}`;
+    horizonPeriodBadge.textContent = `${activeHorizon.charAt(0).toUpperCase() + activeHorizon.slice(1)} Horizon`;
+
+    const count = periodGoals.length;
+    const completedCount = periodGoals.filter((g) => g.status === "completed" || g.progress >= 100).length;
+    const avg =
+      count === 0
+        ? 0
+        : Math.round(periodGoals.reduce((sum, g) => sum + Number(g.progress || 0), 0) / count);
+
+    horizonAvgPct.textContent = `${avg}%`;
+    horizonGoalCount.textContent =
+      count === 0
+        ? "0 goals"
+        : `${completedCount}/${count} complete`;
+    horizonAvgBar.style.width = `${avg}%`;
+  }
+
+  function renderGoalsList() {
+    const key = currentPeriodKey();
+    const periodGoals = goalsStore.goals.filter((g) => g.periodKey === key);
+    const filtered =
+      activeGoalFilter === "all"
+        ? periodGoals
+        : periodGoals.filter((g) => g.pillar === activeGoalFilter);
+
+    if (periodGoals.length === 0) {
+      goalsListEl.innerHTML = `
+        <div class="journal-empty">
+          <h3>No ${activeHorizon} goals for ${escapeHtml(formatPeriodLabel())} yet</h3>
+          <p>Add a goal above to start tracking your progress and writing updates for this period.</p>
+        </div>
+      `;
+      return;
+    }
+
+    if (filtered.length === 0) {
+      goalsListEl.innerHTML = `
+        <div class="journal-empty">
+          <h3>No ${escapeHtml(PILLAR_NAMES[activeGoalFilter] || activeGoalFilter)} goals</h3>
+          <p>Switch the filter to "All" or add a new goal under this pillar.</p>
+        </div>
+      `;
+      return;
+    }
+
+    goalsListEl.innerHTML = "";
+
+    filtered.forEach((goal) => {
+      const card = document.createElement("article");
+      card.className = `goal-card${goal.status === "completed" ? " completed" : ""}`;
+      card.dataset.pillar = goal.pillar || "general";
+
+      const statusOptions = Object.entries(GOAL_STATUS_LABELS)
+        .map(
+          ([val, text]) =>
+            `<option value="${val}"${goal.status === val ? " selected" : ""}>${text}</option>`
+        )
+        .join("");
+
+      const updates = Array.isArray(goal.updates) ? goal.updates : [];
+      const isComposerOpen = openProgressComposers.has(goal.id);
+
+      const updatesHtml = updates.length
+        ? `
+          <div class="progress-log">
+            <span class="progress-log-title">Progress Log (${updates.length})</span>
+            ${updates
+              .map(
+                (u) => `
+              <div class="progress-item">
+                <div class="progress-item-head">
+                  <span class="progress-item-date">${escapeHtml(formatDisplayDate(u.date, u.createdAt))}</span>
+                  <button type="button" class="entry-action-btn danger" data-del-update="${u.id}">Remove</button>
+                </div>
+                <p class="progress-item-text">${escapeHtml(u.text)}</p>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        `
+        : "";
+
+      card.innerHTML = `
+        <div class="goal-card-head">
+          <div>
+            <div class="goal-badges">
+              <span class="goal-pillar-pill">${escapeHtml(PILLAR_NAMES[goal.pillar] || "General")}</span>
+              <select class="goal-status-select" aria-label="Goal status">${statusOptions}</select>
+            </div>
+            <h3 class="goal-title">${escapeHtml(goal.title)}</h3>
+            ${goal.why ? `<p class="goal-why">${escapeHtml(goal.why)}</p>` : ""}
+          </div>
+          <div class="entry-meta-right">
+            <button type="button" class="entry-action-btn" data-action="toggle-log">${isComposerOpen ? "Close Note" : "+ Log Progress"}</button>
+            <button type="button" class="entry-action-btn danger" data-action="delete-goal">Delete</button>
+          </div>
+        </div>
+
+        <div class="goal-progress-row">
+          <input class="goal-slider" type="range" min="0" max="100" step="5" value="${Number(goal.progress || 0)}" aria-label="Goal progress percentage" />
+          <span class="goal-pct">${Number(goal.progress || 0)}%</span>
+        </div>
+
+        <div class="progress-composer"${isComposerOpen ? "" : " hidden"}>
+          <textarea class="pillar-note" placeholder="Write a progress update—what moved forward, what got in the way, or what's next?" aria-label="Progress update note"></textarea>
+          <div class="progress-composer-actions">
+            <button type="button" class="ghost-btn" data-action="cancel-log">Cancel</button>
+            <button type="button" class="primary-btn" data-action="save-log">Save Update</button>
+          </div>
+        </div>
+
+        ${updatesHtml}
+      `;
+
+      // Status select
+      const statusSelect = card.querySelector(".goal-status-select");
+      const slider = card.querySelector(".goal-slider");
+      const pctEl = card.querySelector(".goal-pct");
+
+      statusSelect.addEventListener("change", () => {
+        goal.status = statusSelect.value;
+        if (goal.status === "completed") {
+          goal.progress = 100;
+        } else if (goal.status === "not_started") {
+          goal.progress = 0;
+        } else if (goal.progress === 0 || goal.progress === 100) {
+          goal.progress = 25;
+        }
+        persistGoalsStore();
+        renderGoalsSummary();
+        renderGoalsList();
+      });
+
+      slider.addEventListener("input", () => {
+        const val = Number(slider.value);
+        goal.progress = val;
+        pctEl.textContent = `${val}%`;
+        if (val === 100) {
+          goal.status = "completed";
+        } else if (val === 0) {
+          goal.status = "not_started";
+        } else {
+          goal.status = "in_progress";
+        }
+        statusSelect.value = goal.status;
+        card.classList.toggle("completed", goal.status === "completed");
+        persistGoalsStore();
+        renderGoalsSummary();
+      });
+
+      // Toggle progress composer
+      const toggleBtn = card.querySelector('[data-action="toggle-log"]');
+      const composer = card.querySelector(".progress-composer");
+      const logTextarea = composer.querySelector("textarea");
+
+      toggleBtn.addEventListener("click", () => {
+        if (openProgressComposers.has(goal.id)) {
+          openProgressComposers.delete(goal.id);
+        } else {
+          openProgressComposers.add(goal.id);
+        }
+        renderGoalsList();
+      });
+
+      card.querySelector('[data-action="cancel-log"]').addEventListener("click", () => {
+        openProgressComposers.delete(goal.id);
+        renderGoalsList();
+      });
+
+      card.querySelector('[data-action="save-log"]').addEventListener("click", () => {
+        const text = logTextarea.value.trim();
+        if (!text) {
+          logTextarea.focus();
+          showToast("Write a short progress note first");
+          return;
+        }
+        if (!Array.isArray(goal.updates)) goal.updates = [];
+        goal.updates.unshift({
+          id: `upd-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          date: todayIso(),
+          createdAt: new Date().toISOString(),
+          text,
+        });
+        openProgressComposers.delete(goal.id);
+        persistGoalsStore();
+        renderGoalsList();
+        showToast("Progress note logged");
+      });
+
+      // Delete individual progress update
+      card.querySelectorAll("[data-del-update]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const uid = btn.dataset.delUpdate;
+          goal.updates = (goal.updates || []).filter((u) => u.id !== uid);
+          persistGoalsStore();
+          renderGoalsList();
+          showToast("Progress note removed");
+        });
+      });
+
+      // Delete goal
+      card.querySelector('[data-action="delete-goal"]').addEventListener("click", () => {
+        if (!window.confirm(`Delete goal "${goal.title}"?`)) return;
+        goalsStore.goals = goalsStore.goals.filter((g) => g.id !== goal.id);
+        openProgressComposers.delete(goal.id);
+        persistGoalsStore();
+        renderGoalsSummary();
+        renderGoalsList();
+        showToast("Goal deleted");
+      });
+
+      goalsListEl.appendChild(card);
+    });
+  }
+
+  function renderGoalsView() {
+    renderGoalsSummary();
+    renderPrompts();
+    renderGoalsList();
+  }
+
+  function goalsToMarkdown() {
+    const sections = [];
+    const periodKeys = new Set([
+      ...Object.keys(goalsStore.prompts),
+      ...goalsStore.goals.map((g) => g.periodKey),
+    ]);
+
+    const sortedKeys = [...periodKeys].sort().reverse();
+    sortedKeys.forEach((key) => {
+      const [horizon] = key.split(":");
+      const label = formatPeriodKeyLabel(key);
+      const savedPrompts = goalsStore.prompts[key] || {};
+      const periodGoals = goalsStore.goals.filter((g) => g.periodKey === key);
+      const hasPromptText = Object.values(savedPrompts).some((v) => v && v.trim());
+
+      if (!hasPromptText && periodGoals.length === 0) return;
+
+      const lines = [`## ${horizon.toUpperCase()} — ${label}`, ""];
+      const promptDefs = HORIZON_PROMPTS[horizon] || [];
+      promptDefs.forEach((p) => {
+        const val = (savedPrompts[p.id] || "").trim();
+        if (val) {
+          lines.push(`### ${p.title}`, val, "");
+        }
+      });
+
+      if (periodGoals.length > 0) {
+        lines.push("### Goals", "");
+        periodGoals.forEach((g) => {
+          const check = g.status === "completed" ? "x" : " ";
+          lines.push(`- [${check}] **${g.title}** (${PILLAR_NAMES[g.pillar] || "General"} · ${g.progress}%)`);
+          if (g.why) lines.push(`  - *Why:* ${g.why}`);
+          (g.updates || []).forEach((u) => {
+            lines.push(`  - *${u.date}:* ${u.text}`);
+          });
+        });
+        lines.push("");
+      }
+
+      sections.push(lines.join("\n"));
+    });
+
+    return sections;
+  }
+
+  // Export Markdown (Journal + Goals)
+  exportMdBtn.addEventListener("click", () => {
+    const goalSections = goalsToMarkdown();
+    if (entries.length === 0 && goalSections.length === 0) {
+      showToast("Nothing to export yet");
+      return;
+    }
+
+    const parts = ["# Compass — Health · Work · Play · Love", ""];
+    if (entries.length > 0) {
+      parts.push("# Journal Archive", "", ...entries.map((entry) => entryToMarkdown(entry)));
+    }
+    if (goalSections.length > 0) {
+      parts.push("# Goals & Horizons", "", ...goalSections);
+    }
+
+    const blob = new Blob([parts.join("\n---\n\n")], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `compass-journal-${todayIso()}.md`;
+    a.download = `compass-export-${todayIso()}.md`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast("Exported Markdown journal");
+    showToast("Exported Markdown");
   });
 
-  // Backup JSON
+  // Backup JSON (Journal + Goals)
   exportJsonBtn.addEventListener("click", () => {
-    if (entries.length === 0) {
-      showToast("No entries to back up yet");
+    if (entries.length === 0 && goalsStore.goals.length === 0 && Object.keys(goalsStore.prompts).length === 0) {
+      showToast("Nothing to back up yet");
       return;
     }
-    const blob = new Blob([JSON.stringify(entries, null, 2)], {
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      entries,
+      goalsStore,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json;charset=utf-8",
     });
     const url = URL.createObjectURL(blob);
@@ -701,7 +1298,7 @@
     showToast("Downloaded JSON backup");
   });
 
-  // Restore JSON
+  // Restore JSON (supports v1 array backups and v2 full backups)
   importJsonInput.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -709,25 +1306,45 @@
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (!Array.isArray(parsed)) throw new Error("Invalid backup format");
-        const valid = parsed.filter(
+        const incomingEntries = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed.entries)
+            ? parsed.entries
+            : [];
+        const incomingGoals =
+          parsed && parsed.goalsStore && Array.isArray(parsed.goalsStore.goals)
+            ? parsed.goalsStore.goals
+            : [];
+        const incomingPrompts =
+          parsed && parsed.goalsStore && parsed.goalsStore.prompts && typeof parsed.goalsStore.prompts === "object"
+            ? parsed.goalsStore.prompts
+            : {};
+
+        const validEntries = incomingEntries.filter(
           (item) => item && item.ratings && item.notes && typeof item.date === "string"
         );
-        const existingIds = new Set(entries.map((item) => item.id));
-        const merged = [...entries];
-        valid.forEach((item) => {
-          if (!existingIds.has(item.id)) {
-            merged.push(item);
-          }
+        const existingEntryIds = new Set(entries.map((item) => item.id));
+        validEntries.forEach((item) => {
+          if (!existingEntryIds.has(item.id)) entries.push(item);
         });
-        merged.sort((a, b) => {
+        entries.sort((a, b) => {
           if (a.date !== b.date) return b.date.localeCompare(a.date);
           return (b.createdAt || "").localeCompare(a.createdAt || "");
         });
-        entries = merged;
         persistEntries();
+
+        const existingGoalIds = new Set(goalsStore.goals.map((g) => g.id));
+        incomingGoals.forEach((g) => {
+          if (g && g.id && !existingGoalIds.has(g.id)) goalsStore.goals.push(g);
+        });
+        Object.entries(incomingPrompts).forEach(([k, val]) => {
+          goalsStore.prompts[k] = { ...(goalsStore.prompts[k] || {}), ...(val || {}) };
+        });
+        persistGoalsStore();
+
         renderAll();
-        showToast(`Restored ${valid.length} ${valid.length === 1 ? "entry" : "entries"}`);
+        renderGoalsView();
+        showToast("Backup restored");
       } catch {
         showToast("Could not read backup file");
       }
@@ -740,4 +1357,10 @@
   entryDateInput.value = todayIso();
   renderComposer();
   renderAll();
+  renderGoalsView();
+  const savedView = localStorage.getItem(VIEW_STORAGE_KEY);
+  if (savedView === "goals") {
+    setActiveView("goals");
+  }
 })();
+

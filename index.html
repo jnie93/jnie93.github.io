@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body data-theme="paper">
   <header class="site-header">
@@ -26,10 +26,15 @@
         </div>
       </div>
 
+      <nav class="view-tabs" role="tablist" aria-label="Primary views">
+        <button id="tab-journal" class="view-tab active" type="button" role="tab" aria-selected="true" data-view-tab="journal">Check-In &amp; Journal</button>
+        <button id="tab-goals" class="view-tab" type="button" role="tab" aria-selected="false" data-view-tab="goals">Goals &amp; Horizons</button>
+      </nav>
+
       <div class="header-actions">
-        <button id="export-md-btn" class="ghost-btn" type="button" title="Download all journal entries as Markdown">Export .md</button>
-        <button id="export-json-btn" class="ghost-btn" type="button" title="Backup journal as JSON">Backup</button>
-        <label class="ghost-btn import-label" for="import-json-input" title="Restore journal from JSON backup">
+        <button id="export-md-btn" class="ghost-btn" type="button" title="Download journal and goals as Markdown">Export .md</button>
+        <button id="export-json-btn" class="ghost-btn" type="button" title="Backup journal and goals as JSON">Backup</button>
+        <label class="ghost-btn import-label" for="import-json-input" title="Restore from JSON backup">
           Restore
           <input id="import-json-input" type="file" accept="application/json" />
         </label>
@@ -41,6 +46,7 @@
   </header>
 
   <main class="container main-content">
+    <div id="view-journal" class="view-pane">
     <!-- Check-In Composer -->
     <section class="checkin-section" aria-labelledby="checkin-heading">
       <div class="checkin-hero">
@@ -160,17 +166,126 @@
 
       <div id="journal-list" class="journal-list"></div>
     </section>
+    </div>
+
+    <!-- Goals & Horizons View -->
+    <div id="view-goals" class="view-pane" hidden>
+      <section class="goals-hero" aria-labelledby="goals-heading">
+        <div class="goals-hero-top">
+          <div>
+            <p class="eyebrow">Horizons &amp; Intentions</p>
+            <h1 id="goals-heading">Monthly, Quarterly &amp; Yearly Goals</h1>
+            <p class="lead">
+              Set clear intentions across time horizons, fill in reflection prompts for each period, and log dated updates as your goals evolve.
+            </p>
+          </div>
+          <div class="horizon-summary-card">
+            <span id="horizon-period-badge" class="compass-label">Monthly Horizon</span>
+            <div class="horizon-summary-stats">
+              <strong id="horizon-avg-pct">0%</strong>
+              <span id="horizon-goal-count">0 goals</span>
+            </div>
+            <div class="avg-bar-track">
+              <div id="horizon-avg-bar" class="avg-bar-fill" style="width:0%; background: var(--health);"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="horizon-controls">
+          <div class="horizon-tabs" role="tablist" aria-label="Goal horizon">
+            <button class="horizon-tab active" type="button" role="tab" aria-selected="true" data-horizon="monthly">Monthly</button>
+            <button class="horizon-tab" type="button" role="tab" aria-selected="false" data-horizon="quarterly">Quarterly</button>
+            <button class="horizon-tab" type="button" role="tab" aria-selected="false" data-horizon="yearly">Yearly</button>
+          </div>
+
+          <div class="period-nav" aria-label="Select time period">
+            <button id="period-prev" class="icon-toggle" type="button" aria-label="Previous period" title="Previous period">←</button>
+            <span id="period-label" class="period-label">November 2026</span>
+            <button id="period-next" class="icon-toggle" type="button" aria-label="Next period" title="Next period">→</button>
+            <button id="period-today" class="ghost-btn" type="button">Current</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Horizon Reflection Prompts -->
+      <section class="prompts-section" aria-labelledby="prompts-heading">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Guided Prompts</p>
+            <h2 id="prompts-heading">Period Reflections</h2>
+          </div>
+          <span id="prompts-saved-state" class="count-pill">Auto-saved locally</span>
+        </div>
+        <div id="prompts-grid" class="prompts-grid"></div>
+      </section>
+
+      <!-- Add Goal Form -->
+      <section class="goal-composer-section" aria-labelledby="add-goal-heading">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Set Intention</p>
+            <h2 id="add-goal-heading">Add a Goal</h2>
+          </div>
+        </div>
+        <form id="goal-form" class="goal-composer" novalidate>
+          <div class="goal-form-row">
+            <label class="field-group field-grow">
+              <span class="field-label">Goal</span>
+              <input id="goal-title-input" class="text-input" type="text" maxlength="120" required placeholder="e.g. Run 40 miles this month, Finish Q4 redesign, Plan summer trip…" />
+            </label>
+            <label class="field-group">
+              <span class="field-label">Life Pillar</span>
+              <select id="goal-pillar-input" class="text-input select-input">
+                <option value="health">Health</option>
+                <option value="work">Work</option>
+                <option value="play">Play</option>
+                <option value="love">Love</option>
+                <option value="general">General</option>
+              </select>
+            </label>
+          </div>
+          <label class="field-group">
+            <span class="field-label">Why it matters / Definition of done <span class="optional">(optional)</span></span>
+            <textarea id="goal-why-input" class="pillar-note goal-why-textarea" rows="2" placeholder="What does success look like, or what small weekly habit gets you there?"></textarea>
+          </label>
+          <div class="goal-form-footer">
+            <span id="goal-period-hint" class="form-status">Adding to November 2026</span>
+            <button id="add-goal-btn" class="primary-btn" type="submit">+ Add Goal</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Goals List -->
+      <section class="goals-list-section" aria-labelledby="goals-list-heading">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Active &amp; Completed</p>
+            <h2 id="goals-list-heading">Goals for This Period</h2>
+          </div>
+          <div class="pillar-filter-group" role="group" aria-label="Filter goals by pillar">
+            <button class="filter-chip active" type="button" data-goal-filter="all">All</button>
+            <button class="filter-chip" type="button" data-goal-filter="health">Health</button>
+            <button class="filter-chip" type="button" data-goal-filter="work">Work</button>
+            <button class="filter-chip" type="button" data-goal-filter="play">Play</button>
+            <button class="filter-chip" type="button" data-goal-filter="love">Love</button>
+            <button class="filter-chip" type="button" data-goal-filter="general">General</button>
+          </div>
+        </div>
+
+        <div id="goals-list" class="goals-list"></div>
+      </section>
+    </div>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <p>Compass · Private local journal stored in your browser</p>
+      <p>Compass · Private local journal &amp; goals stored in your browser</p>
       <a href="https://github.com/jnie93/jnie93.github.io" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
     </div>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="script.js?v=10"></script>
+  <script src="script.js?v=11"></script>
 </body>
 </html>
